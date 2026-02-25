@@ -1,0 +1,9 @@
+[server]
+fileWatcherType = "auto"
+# 关键配置：忽略 Logs 目录，防止日志写入触发 Streamlit 重载
+folderWatchBlacklist = ['Logs', 'Tool/Logs', 'temp_images', '__pycache__', '.git']
+address = "0.0.0.0"
+
+[runner]
+magicEnabled = false
+
