@@ -1,13 +1,13 @@
-"""
-外层 Master Model 可见的 tools：3 个通用工具 + 3 个 skill 入口。
-"""
+# =============================================================================
+# 主模型可见的工具列表：3 个通用工具（搜索、识图、执行代码）+ 各子 Agent 入口
+# =============================================================================
 
-from skills.campus_info import campus_info
-from skills.student_service import student_service
-from skills.web_browse import web_browse
+from sub_agents.campus_info import campus_info
+from sub_agents.student_service import student_service
+from sub_agents.web_browse import web_browse
+from sub_agents.doc_assistant import doc_assistant
 
-# --- 通用工具 schema（保留原有详细参数）---
-
+# 通用工具的函数 schema，供主循环调用
 general_tools = [
     {
         "type": "function",
@@ -74,14 +74,12 @@ general_tools = [
     },
 ]
 
-# --- Skill 极简 schema（只有 name + description，无 parameters）---
-
-skill_schemas = [
-    campus_info["skill"],
-    student_service["skill"],
-    web_browse["skill"],
+# 子 Agent 入口的极简 schema（仅 name + description）
+sub_agent_schemas = [
+    campus_info["sub_agent_schema"],
+    student_service["sub_agent_schema"],
+    web_browse["sub_agent_schema"],
+    doc_assistant["sub_agent_schema"],
 ]
 
-# --- 合并为外层 tools 列表 ---
-
-tools_description = general_tools + skill_schemas
+tools_description = general_tools + sub_agent_schemas

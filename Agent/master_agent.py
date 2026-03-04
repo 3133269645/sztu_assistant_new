@@ -1,10 +1,8 @@
-"""
-早期的 Master Agent 原型，当前未在主流程中使用。
-保留工具 schema 示例，供后续扩展或重构参考。
-"""
+# =============================================================================
+# Master Agent 早期原型：工具 schema 示例，当前未在主流程中使用，供扩展参考
+# =============================================================================
 
-# 先注册工具的 schema
-# 1. 定义 google 工具
+# Google 搜索工具的 schema 定义
 google_search_tool_schema = {
     "type": "function",
     "function": {
@@ -23,7 +21,7 @@ google_search_tool_schema = {
     }
 }
 
-# 2. 构建工具列表
+# 工具列表（当前仅含 google_search）
 tools_schema = [
     google_search_tool_schema,
 ]

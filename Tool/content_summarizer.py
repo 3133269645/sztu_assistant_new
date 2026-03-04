@@ -1,18 +1,21 @@
+# =============================================================================
+# 对话摘要：将用户问题与模型回复压缩为适合写入知识库的简短摘要
+# =============================================================================
 
 from typing import Optional
+import logging
 from openai import OpenAI
 from prompt.Knowledge_base_summary_prompt import Knowledge_base_summary_prompt
-import logging
 
 logger = logging.getLogger(__name__)
 
+
 def summarize_dialogue(user_question: str, model_response: str, client: OpenAI, model_name: str) -> Optional[str]:
     """
-    Summarizes the dialogue using the LLM for knowledge base storage.
+    使用大模型将用户问题与助手回复总结为一段精简摘要，便于写入知识库。
     """
     try:
         prompt = Knowledge_base_summary_prompt.format(question=user_question, response=model_response)
-        
         response = client.chat.completions.create(
             model=model_name,
             messages=[
@@ -20,15 +23,11 @@ def summarize_dialogue(user_question: str, model_response: str, client: OpenAI, 
                 {"role": "user", "content": user_question},
             ],
         )
-        
         summary = response.choices[0].message.content.strip()
-        
-        # 简单的后处理：去除可能的 markdown 代码块标记
         summary = summary.replace("```text", "").replace("```", "").strip()
-        
-        logger.info("Content summarized successfully.")
+        logger.info("对话摘要生成成功")
         return summary
     except Exception as e:
-        logger.error(f"Error summarizing dialogue: {e}")
+        logger.error("对话摘要失败: %s", e)
         return None
 

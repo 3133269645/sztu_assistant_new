@@ -1,3 +1,7 @@
+# =============================================================================
+# Google 自定义搜索：通过 Custom Search JSON API 执行网络搜索
+# =============================================================================
+
 import os
 from typing import Dict, List
 
@@ -6,21 +10,16 @@ from googleapiclient.discovery import build
 
 from Logs.logs import setup_logging
 
-# 加载环境变量 (用于安全存储 API 密钥)
 load_dotenv()
-
-# 从环境变量中获取密钥和 CSE ID
-# 请确保在您的 .env 文件中设置这些变量
 API_KEY = os.getenv("GOOGLE_API_KEY")
 CSE_ID = os.getenv("GOOGLE_CSE_ID")
-
 logger = setup_logging()
 
 
 def google_search(query: str, num_results: int = 5) -> List[Dict]:
     """
-    使用 Google Custom Search JSON API 执行网络搜索。
-    依赖环境变量: GOOGLE_API_KEY, GOOGLE_CSE_ID。
+    使用 Google Custom Search JSON API 执行网络搜索，返回标题、链接与摘要。
+    需在 .env 中配置 GOOGLE_API_KEY 与 GOOGLE_CSE_ID。
     """
     if not API_KEY or not CSE_ID:
         logger.error("环境变量未设置: GOOGLE_API_KEY 或 GOOGLE_CSE_ID")
@@ -28,21 +27,8 @@ def google_search(query: str, num_results: int = 5) -> List[Dict]:
 
     logger.info("Google Search: %s (limit %s)", query, num_results)
     try:
-        # 1. 构建服务
-        service = build(
-            "customsearch",
-            "v1",
-            developerKey=API_KEY
-        )
-
-        # 2. 执行搜索
-        result = service.cse().list(
-            q=query,
-            cx=CSE_ID,
-            num=min(num_results, 10)
-        ).execute()
-
-        # 3. 提取结果
+        service = build("customsearch", "v1", developerKey=API_KEY)
+        result = service.cse().list(q=query, cx=CSE_ID, num=min(num_results, 10)).execute()
         search_items = result.get('items', [])
 
         formatted_results = []

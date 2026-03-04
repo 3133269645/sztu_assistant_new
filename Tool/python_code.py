@@ -1,21 +1,23 @@
-import sys
+# =============================================================================
+# Python 代码执行：支持代码字符串或文件路径，带基础关键词过滤（仅作演示防护）
+# =============================================================================
+
 import io
 import os
 from contextlib import redirect_stdout, redirect_stderr
 import traceback
 
-# 极其基础的安全检查（仅作为 Demo 防护，生产环境严禁使用 exec）
-# 允许 math, datetime 等常用库，但禁止 os, subprocess 等系统级操作
+# 禁止的关键词，用于演示级安全过滤；生产环境需使用沙箱
 FORBIDDEN_KEYWORDS = ["import os", "from os", "import subprocess", "subprocess.", "remove(", "rmdir(", "shutil"]
+
 
 def execute_python_code(code_input: str, force_run: bool = False) -> str:
     """
-    执行 Python 代码。
-    注意：这是演示环境，生产环境请务必使用沙箱隔离。
+    执行传入的 Python 代码或指定路径下的代码文件，捕获 stdout/stderr 并返回。
+    若检测到敏感关键词且未设置 force_run，则拒绝执行并提示。
     """
     code = code_input.strip()
 
-    # 1. 简单判断是否为文件路径
     if os.path.exists(code_input) and os.path.isfile(code_input):
         try:
             with open(code_input, 'r', encoding='utf-8') as f:
@@ -23,14 +25,12 @@ def execute_python_code(code_input: str, force_run: bool = False) -> str:
         except Exception as e:
             return f"读取文件失败: {e}"
 
-    # 2. 基础安全检查 (仅作演示)
     if not force_run:
         found_keywords = [keyword for keyword in FORBIDDEN_KEYWORDS if keyword in code]
         if found_keywords:
             return (f"【安全拦截】检测到高风险关键词（{', '.join(found_keywords)}）。\n"
                     f"如确认无误，请明确要求'强制执行'。")
 
-    # 3. 捕获输出并执行
     stdout_capture = io.StringIO()
     stderr_capture = io.StringIO()
 

@@ -1,26 +1,27 @@
+# =============================================================================
+# 图片识别：支持本地路径、URL、data URL，调用多模态模型进行 OCR/描述
+# =============================================================================
+
 import base64
 import os
 from typing import Optional
 
 import requests
 from dotenv import load_dotenv
-
 from openai import OpenAI
-from prompt.Knowledge_base_factor_selection_prompt import Knowledge_base_factor_selection_prompt
 from Logs.logs import setup_logging
 
 load_dotenv()
 logger = setup_logging()
-
-
 _api_key = os.getenv("OPENAI_API_KEY_2")
-
 client = OpenAI(api_key=_api_key)
 
-MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5MB 上限，防止请求过大
+# 单张图片最大 5MB，避免请求过大
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
 
 def _read_image_bytes(image_input: str) -> Optional[bytes]:
-    """读取图片为bytes (支持URL或本地路径)，并检查大小限制"""
+    """从 data URL、网络 URL 或本地路径读取图片为字节，并校验大小。"""
     data: Optional[bytes] = None
     if image_input.startswith("data:image/"):
         try:
@@ -62,7 +63,7 @@ def _read_image_bytes(image_input: str) -> Optional[bytes]:
 
 
 def encode_image_to_data_url(image_input: str) -> Optional[str]:
-    """将图片转换为 data URL"""
+    """将图片转为 base64 data URL，供多模态 API 使用。"""
     image_bytes = _read_image_bytes(image_input)
     if image_bytes is None:
         return None
@@ -76,7 +77,7 @@ def call_image_ocr(
     question: str = "这张图片里有什么？请详细描述。",
     model: str = "gpt-4o",
 ) -> str:
-    """调用多模态模型识别图片内容"""
+    """调用多模态模型对图片进行识别，返回对指定问题的文本回答。"""
     data_url = encode_image_to_data_url(image_input)
     if data_url is None:
         return "图片读取或编码失败。"
@@ -106,7 +107,7 @@ def analyze_image(
     image_input: str,
     prompt: str = "请用简洁、准确、总结性的方式描述图片的关键内容和细节。重要信息不要遗漏。",
 ) -> Optional[str]:
-    """分析图片并保存结果到对应分类文件"""
+    """对外提供的图片分析接口：按给定 prompt 描述图片内容并返回文本。"""
     result = call_image_ocr(image_input, question=prompt)
     if result.startswith("API 调用失败"):
         return result
@@ -115,9 +116,6 @@ def analyze_image(
 
 
 if __name__ == "__main__":
-    # 示例脚本：可输入本地路径或图片 URL
-    user_input = "帮我分析"
     sample_image = r"https://www.sztu.edu.cn/nyimages/abimg4.jpg"
     analysis_prompt = "请用简洁、准确、总结性的方式描述图片内容，重要信息不要遗漏。"
-    output_filename = "../data/"
     print(analyze_image(sample_image, analysis_prompt))
