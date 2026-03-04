@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="MongoConfiguration">
+    <option name="serverConfigurations">
+      <set>
+        <ServerConfiguration>
+          <option name="authenticationDatabase" value="llm-conversation" />
+          <option name="authenticationMechanism" value="SCRAM-SHA-256" />
+          <option name="label" value="金融AI mongodb" />
+          <option name="password" value="rLFatmVcyZFky1xPgw6n" />
+          <option name="serverUrls">
+            <list>
+              <option value="dds-3ns104b43215afa41.mongodb.rds.aliyuncs.com:3717" />
+              <option value="dds-3ns104b43215afa42.mongodb.rds.aliyuncs.com:3717" />
+            </list>
+          </option>
+          <option name="shellWorkingDir" value="null" />
+          <option name="sshTunnelingConfiguration">
+            <SshTunnelingConfiguration />
+          </option>
+          <option name="userDatabase" value="llm-conversation" />
+          <option name="username" value="llm-conversation_rw" />
+        </ServerConfiguration>
+      </set>
+    </option>
+  </component>
+</project>

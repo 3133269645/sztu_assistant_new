@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<!-- 智能学生助手前端：侧栏会话与个人资料、主聊天区、欢迎页、输入区（文本/上传/拍照/语音）及个人资料弹窗 -->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SZTU 智能学生助手</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</head>
+<body>
+    <div class="app-container">
+        <!-- Sidebar -->
+        <div class="sidebar">
+            <div class="brand">
+                <div class="logo">🎓</div>
+                <div class="title">浪子助手</div>
+                <div class="subtitle">SZTU AI Campus Assistant</div>
+            </div>
+            
+            <div class="profile-section" id="profileBtn">
+                <div class="avatar" id="userAvatar">👤</div>
+                <div class="info">
+                    <div class="name" id="userName">未设置</div>
+                    <div class="role">深圳技术大学学生</div>
+                </div>
+                <div class="edit-icon"><i class="fas fa-pen"></i></div>
+            </div>
+
+            <div class="menu-section">
+                <button class="menu-btn primary" id="newChatBtn">
+                    <i class="fas fa-plus"></i> 新对话
+                </button>
+            </div>
+
+            <div class="history-section">
+                <div class="section-title">🕒 历史记录</div>
+                <div class="history-list" id="historyList">
+                    <div class="history-item active">当前对话</div>
+                </div>
+            </div>
+            
+            <div class="bottom-tools">
+                <button class="icon-btn" id="clearChatBtn" title="清空当前对话">
+                    <i class="fas fa-trash-alt"></i> 清空
+                </button>
+            </div>
+        </div>
+
+        <!-- Main Chat Area -->
+        <div class="main-chat">
+            <div class="chat-header">
+                <div class="model-info">
+                    <span class="model-name">SZTU-Agent</span>
+                    <span class="status-badge">Online</span>
+                </div>
+            </div>
+
+            <div class="chat-messages" id="chatContainer">
+                <div class="welcome-screen" id="welcomeScreen">
+                    <h1>🎓 欢迎使用 SZTU 智能助手</h1>
+                    <p>我是浪子，你的校园生活 AI 伙伴。</p>
+                    <div class="quick-prompts">
+                        <button onclick="sendQuickPrompt('最新校园新闻有哪些？')">📰 最新校园新闻</button>
+                        <button onclick="sendQuickPrompt('查询图书馆藏书')">📚 图书馆藏书</button>
+                        <button onclick="sendQuickPrompt('帮我查一下成绩')">🎓 查询成绩</button>
+                        <button onclick="sendQuickPrompt('今天食堂有什么菜？')">🍽️ 食堂菜单</button>
+                    </div>
+                </div>
+                <!-- Messages will be injected here -->
+            </div>
+
+            <div class="chat-input-area">
+                <div class="input-wrapper">
+                    <!-- Image Preview -->
+                    <div class="image-preview-container" id="imagePreviewContainer">
+                        <!-- Preview injected via JS -->
+                    </div>
+
+                    <div class="input-row">
+                        <button class="attach-btn" id="uploadImageBtn" title="上传图片">
+                            <i class="fas fa-image"></i>
+                        </button>
+                        <button class="attach-btn" id="uploadDocBtn" title="上传文档">
+                            <i class="fas fa-file-alt"></i>
+                        </button>
+                        <button class="attach-btn" id="cameraBtn" title="拍照">
+                            <i class="fas fa-camera"></i>
+                        </button>
+                        <input type="file" id="imageFileInput" accept="image/*" style="display: none;">
+                        <input type="file" id="docFileInput" accept=".txt,.csv,.docx,.md,.json,.doc" style="display: none;">
+                        
+                        <textarea id="chatInput" placeholder="输入你的问题..." rows="1"></textarea>
+                        
+                        <button class="attach-btn" id="voiceBtn" title="按住说话">
+                            <i class="fas fa-microphone"></i>
+                        </button>
+                        <button class="send-btn" id="sendBtn">
+                            <i class="fas fa-paper-plane"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="input-info">
+                    内容由 AI 生成，请注意甄别。涉及个人隐私信息请谨慎。
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Profile Modal -->
+    <div class="modal" id="profileModal">
+        <div class="modal-content modal-content-profile">
+            <div class="modal-header">
+                <h2>👤 编辑个人信息</h2>
+                <button class="close-btn" id="closeProfileBtn">&times;</button>
+            </div>
+            <div class="modal-body modal-body-two-col">
+                <div class="profile-form-col">
+                    <form id="profileForm">
+                        <div class="form-group">
+                            <label>姓名</label>
+                            <input type="text" name="name" placeholder="真实姓名">
+                        </div>
+                        <div class="form-group">
+                            <label>年级</label>
+                            <input type="text" name="grade" placeholder="例如：2024级">
+                        </div>
+                        <div class="form-group">
+                            <label>专业</label>
+                            <input type="text" name="major" placeholder="例如：计算机科学与技术">
+                        </div>
+                        <div class="form-group">
+                            <label>学号</label>
+                            <input type="text" name="student_id" placeholder="用于教务系统登录">
+                        </div>
+                        <div class="form-group">
+                            <label>密码</label>
+                            <input type="password" name="password" placeholder="教务系统密码（仅本地存储）">
+                        </div>
+                        <button type="submit" class="save-btn">保存信息</button>
+                    </form>
+                </div>
+                <div class="avatar-edit-col">
+                    <h3 class="avatar-section-title">🖼️ 头像设置</h3>
+                    <div class="avatar-block">
+                        <label class="avatar-label">用户头像</label>
+                        <div class="avatar-preview-wrap">
+                            <div class="avatar-preview-circle" id="userAvatarPreview">
+                                <span class="avatar-placeholder">👤</span>
+                            </div>
+                            <input type="file" id="userAvatarInput" accept="image/*" style="display: none;">
+                            <button type="button" class="avatar-upload-btn" id="userAvatarUploadBtn">上传头像</button>
+                        </div>
+                    </div>
+                    <div class="avatar-block">
+                        <label class="avatar-label">助手头像</label>
+                        <div class="avatar-preview-wrap">
+                            <div class="avatar-preview-circle" id="assistantAvatarPreview">
+                                <span class="avatar-placeholder">🤖</span>
+                            </div>
+                            <input type="file" id="assistantAvatarInput" accept="image/*" style="display: none;">
+                            <button type="button" class="avatar-upload-btn" id="assistantAvatarUploadBtn">上传头像</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Camera Modal -->
+    <div class="modal" id="cameraModal">
+        <div class="modal-content" style="width: 640px; max-width: 95%;">
+            <div class="modal-header">
+                <h2>📸 拍照</h2>
+                <button class="close-btn" id="closeCameraBtn">&times;</button>
+            </div>
+            <div class="camera-body" style="text-align:center;">
+                <video id="cameraVideo" autoplay playsinline style="width:100%; border-radius:8px; background:#000;"></video>
+                <canvas id="cameraCanvas" style="display:none;"></canvas>
+                <button class="save-btn" id="captureBtn" style="margin-top:15px; width:auto; padding:10px 30px;">
+                    <i class="fas fa-camera"></i> 拍摄并上传
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/script.js"></script>
+</body>
+</html>
