@@ -16,6 +16,8 @@ from Logs.logs import setup_logging
 from Tool.Google_search import google_search
 from Tool.image_ocr import analyze_image
 from Tool.python_code import execute_python_code
+from Tool.run_cmd import run_cmd
+from Tool.run_pip import run_pip
 from Tool.tools_description import tools_description
 from Tool.search_knowledge_base import load_and_index_all, search_knowledge_base
 from Tool.content_summarizer import summarize_dialogue
@@ -49,6 +51,8 @@ TOOL_FUNCTIONS = {
     "google_search": google_search,
     "analyze_image": analyze_image,
     "execute_python_code": execute_python_code,
+    "run_cmd": run_cmd,
+    "run_pip": run_pip,
 }
 
 # 子 Agent 注册表：按名称路由到对应子 Agent，在独立上下文中执行
@@ -196,6 +200,7 @@ def run_sub_agent(agent_name: str, agent_config: dict, user_message: str, histor
             _emit("skill_tool", tool_name, tool_args)
             result = agent_config["function_registry"][tool_name](**tool_args)
             result_str = json.dumps(result, ensure_ascii=False)
+            _emit("skill_tool_result", tool_name, result_str)
             msgs.append({
                 "role": "tool",
                 "tool_call_id": tool_call.id,
@@ -344,6 +349,11 @@ def run_master_agent(user_input: str, history: List[Dict[str, Any]] = None, max_
 
     # 动态构建子 Agent 信息并注入主提示词
     sub_agents_info = build_sub_agents_info()
+    try:
+        from Config.config import ALLOWED_CMD_DIRS
+        allowed_workspace_dirs = ", ".join(ALLOWED_CMD_DIRS) if ALLOWED_CMD_DIRS else "（未配置）"
+    except Exception:
+        allowed_workspace_dirs = "data, static/temp_docs, static/temp_images, captured_content"
     current_time = datetime.datetime.now()
     message = [
         {"role": "system", "content": master_prompt.format(
@@ -353,6 +363,7 @@ def run_master_agent(user_input: str, history: List[Dict[str, Any]] = None, max_
             current_time=current_time.strftime("%Y-%m-%d %H:%M:%S"),
             user_profile=user_profile_text,
             sub_agents_info=sub_agents_info,
+            allowed_workspace_dirs=allowed_workspace_dirs,
         )},
         {"role": "user", "content": user_input},
     ]
@@ -434,9 +445,11 @@ def run_master_agent(user_input: str, history: List[Dict[str, Any]] = None, max_
                 _emit("tool", tc.function.name, json.loads(tc.function.arguments or "{}"))
             max_workers = min(MAX_WORKERS, len(tool_only_calls)) or 1
             with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                futures = [executor.submit(execute_tool_call, tc) for tc in tool_only_calls]
-                for future in as_completed(futures):
+                future_to_tc = {executor.submit(execute_tool_call, tc): tc for tc in tool_only_calls}
+                for future in as_completed(future_to_tc):
+                    tc = future_to_tc[future]
                     tool_message = future.result()
+                    _emit("tool_result", tc.function.name, tool_message.get("content", ""))
                     message.append(tool_message)
 
     # 已达最大迭代次数，追加一条用户消息要求模型给出最终回答

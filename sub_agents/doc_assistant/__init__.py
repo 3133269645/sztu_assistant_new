@@ -18,7 +18,7 @@ sub_agent_schema = {
             "properties": {
                 "task": {
                     "type": "string",
-                    "description": "分配给该子 Agent 的具体任务指令，描述需要完成的操作。",
+                    "description": "仅限文档内容相关：在给定路径上读取/创建/列出文档。须包含具体文件路径（由 Master 先通过 run_cmd 建好目录后提供）。禁止包含“创建文件夹”“移动到桌面”等超出本 Agent 能力的指令。",
                 },
                 "file_path": {
                     "type": "string",

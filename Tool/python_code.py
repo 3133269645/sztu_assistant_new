@@ -1,5 +1,7 @@
 # =============================================================================
 # Python 代码执行：支持代码字符串或文件路径，带基础关键词过滤（仅作演示防护）
+# 注意：exec() 在同一进程内执行，若代码能执行 pip（如 force_run 下用 subprocess），
+# 会真实影响当前环境。日常安装依赖请由 Master 在报错时调用 run_pip 工具完成。
 # =============================================================================
 
 import io
@@ -15,6 +17,8 @@ def execute_python_code(code_input: str, force_run: bool = False) -> str:
     """
     执行传入的 Python 代码或指定路径下的代码文件，捕获 stdout/stderr 并返回。
     若检测到敏感关键词且未设置 force_run，则拒绝执行并提示。
+    本函数在同一进程内 exec()，不执行子进程；因此若在 force_run 下通过 subprocess 执行 pip，
+    会真实影响当前环境。缺依赖时建议由 Master 使用 run_pip 安装后重试。
     """
     code = code_input.strip()
 

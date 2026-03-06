@@ -214,6 +214,14 @@ function updateAvatarDisplays() {
             ? `<img src="${data.assistant_avatar}" alt="助手头像">`
             : '<span class="avatar-placeholder">🤖</span>';
     }
+    const brandLogo = document.getElementById('brandLogo');
+    if (brandLogo) {
+        if (data.assistant_avatar) {
+            brandLogo.innerHTML = `<img src="${data.assistant_avatar}" alt="助手" class="brand-logo-img">`;
+        } else {
+            brandLogo.textContent = '🤖';
+        }
+    }
 }
 
 /** 拉取个人信息并填充侧栏与表单 */
@@ -438,9 +446,41 @@ async function sendMessage() {
                         } else if (data.type === 'error') {
                             finalAnswer.innerHTML = `<span style="color:red">Error: ${data.content}</span>`;
                             finalAnswer.classList.remove('typing-cursor');
+                        } else if (data.type === 'skill_tool_result' || data.type === 'tool_result') {
+                            thinkingLogsArray.push({ type: data.type, args: data.args || [] });
+                            var resArgs = data.args || [];
+                            var toolNameForMatch = resArgs[0] != null ? String(resArgs[0]) : '';
+                            var resultStr = resArgs[1] != null ? String(resArgs[1]) : '';
+                            var resultEscaped = escapeHtml(resultStr);
+                            var steps = thinkingLogs.querySelectorAll('.thinking-step-tool');
+                            var targetStep = null;
+                            if (data.type === 'skill_tool_result') {
+                                for (var i = steps.length - 1; i >= 0; i--) {
+                                    if (!steps[i].querySelector('.tool-call-result')) {
+                                        targetStep = steps[i];
+                                        break;
+                                    }
+                                }
+                            } else {
+                                for (var j = 0; j < steps.length; j++) {
+                                    if ((steps[j].getAttribute('data-tool-name') || '') === toolNameForMatch && !steps[j].querySelector('.tool-call-result')) {
+                                        targetStep = steps[j];
+                                        break;
+                                    }
+                                }
+                            }
+                            if (targetStep) {
+                                var detailEl = targetStep.querySelector('.tool-call-detail');
+                                if (detailEl) {
+                                    var resultBlock = '<div class="tool-call-detail-label" style="margin-top:10px;">调用结果</div><div class="tool-call-result">' + resultEscaped + '</div>';
+                                    detailEl.insertAdjacentHTML('beforeend', resultBlock);
+                                }
+                            }
+                            thinkingLogs.scrollTop = thinkingLogs.scrollHeight;
                         } else {
                             thinkingLogsArray.push({ type: data.type, args: data.args || [] });
-                            const logHtml = renderLog(data);
+                            var stepIndex = thinkingLogsArray.length;
+                            var logHtml = renderLog(data, stepIndex);
                             thinkingLogs.insertAdjacentHTML('beforeend', logHtml);
                             thinkingLogs.scrollTop = thinkingLogs.scrollHeight;
                         }
@@ -484,8 +524,33 @@ function addMessage(role, content, id = null, options = {}) {
     if (isAssistantWithExtras) {
         let thinkingHtml = '';
         if (options.thinking && options.thinking.length) {
-            options.thinking.forEach(log => {
-                thinkingHtml += renderLog(log);
+            var merged = [];
+            options.thinking.forEach(function(e) {
+                if (e.type === 'skill_tool_result' || e.type === 'tool_result') return;
+                var log = { type: e.type, args: e.args || [] };
+                if (e.type === 'skill_tool' || e.type === 'tool') log.result = null;
+                merged.push(log);
+            });
+            options.thinking.forEach(function(e) {
+                if (e.type === 'skill_tool_result') {
+                    for (var i = merged.length - 1; i >= 0; i--) {
+                        if (merged[i].type === 'skill_tool' && merged[i].result == null) {
+                            merged[i].result = e.args && e.args[1];
+                            break;
+                        }
+                    }
+                } else if (e.type === 'tool_result') {
+                    var name = e.args && e.args[0];
+                    for (var j = 0; j < merged.length; j++) {
+                        if (merged[j].type === 'tool' && merged[j].args && merged[j].args[0] === name && merged[j].result == null) {
+                            merged[j].result = e.args && e.args[1];
+                            break;
+                        }
+                    }
+                }
+            });
+            merged.forEach(function(log, i) {
+                thinkingHtml += renderLog(log, i + 1);
             });
             div.innerHTML = `
                 ${avatarHtml}
@@ -537,19 +602,113 @@ function addMessage(role, content, id = null, options = {}) {
     chatContainer.scrollTop = chatContainer.scrollHeight;
 }
 
-/** 将 SSE 事件转为一条思考过程日志的 HTML 片段 */
-function renderLog(log) {
-    let icon = '🔧';
-    if(log.type === 'intent') icon = '🧠';
-    if(log.type === 'knowledge') icon = '📚';
-    if(log.type === 'skill') icon = '🏫';
-    if(log.type === 'iteration') icon = '🔄';
-    if(log.type === 'skill_tool') icon = '🛠️';
-    
-    let argsStr = (log.args || []).join(', ');
-    if(argsStr.length > 80) argsStr = argsStr.substring(0, 80) + '...';
-    
-    return `<div class="log-entry"><span class="log-icon">${icon}</span> <strong>${log.type}</strong>: ${argsStr}</div>`;
+/** 转义 HTML，避免 XSS */
+function escapeHtml(str) {
+    if (str == null) return '';
+    var s = String(str);
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** 将对象格式化为可读的键值/JSON 字符串 */
+function formatToolArgs(args) {
+    if (args == null) return '';
+    if (typeof args !== 'object') return escapeHtml(String(args));
+    try {
+        return JSON.stringify(args, null, 2);
+    } catch (e) {
+        return String(args);
+    }
+}
+
+/** 点击展开/收起工具调用详情 */
+function toggleToolCall(el) {
+    var step = el && el.closest && el.closest('.thinking-step-tool');
+    if (step) step.classList.toggle('expanded');
+}
+
+/**
+ * 将 SSE 事件转为「思考链路」一步的 HTML（流程化展示）。
+ * 工具调用（skill_tool / tool）为折叠块，默认只显示「正在调用 XXX 工具」，点击展开看参数。
+ * @param {{ type: string, args: Array }} log - 事件
+ * @param {number} stepIndex - 步骤序号（从 1 开始）
+ */
+function renderLog(log, stepIndex) {
+    var type = log.type || '';
+    var args = log.args || [];
+    var step = stepIndex || 1;
+
+    if (type === 'intent') {
+        var text = (args[0] != null ? escapeHtml(String(args[0])) : '').trim() || '—';
+        return '<div class="thinking-step">' +
+            '<span class="thinking-step-num">' + step + '</span>' +
+            '<div class="thinking-step-body">' +
+            '<div class="thinking-step-title">理解意图</div>' +
+            '<div class="thinking-step-desc">' + text + '</div>' +
+            '</div></div>';
+    }
+    if (type === 'knowledge') {
+        var count = args[0] != null ? Number(args[0]) : 0;
+        return '<div class="thinking-step">' +
+            '<span class="thinking-step-num">' + step + '</span>' +
+            '<div class="thinking-step-body">' +
+            '<div class="thinking-step-title">知识检索</div>' +
+            '<div class="thinking-step-desc">命中 ' + count + ' 条相关知识</div>' +
+            '</div></div>';
+    }
+    if (type === 'iteration') {
+        var iter = args[0] != null ? Number(args[0]) : step;
+        return '<div class="thinking-step">' +
+            '<span class="thinking-step-num">' + step + '</span>' +
+            '<div class="thinking-step-body">' +
+            '<div class="thinking-step-title">第 ' + iter + ' 轮推理</div>' +
+            '<div class="thinking-step-desc">模型推理与决策</div>' +
+            '</div></div>';
+    }
+    if (type === 'skill') {
+        var agentName = args[0] != null ? escapeHtml(String(args[0])) : '—';
+        var task = args[1] != null ? escapeHtml(String(args[1])) : '';
+        if (task.length > 120) task = task.substring(0, 120) + '…';
+        return '<div class="thinking-step">' +
+            '<span class="thinking-step-num">' + step + '</span>' +
+            '<div class="thinking-step-body">' +
+            '<div class="thinking-step-title">调度 Agent</div>' +
+            '<div class="thinking-step-desc">Agent <strong>' + agentName + '</strong>' + (task ? '：' + task : '') + '</div>' +
+            '</div></div>';
+    }
+    if (type === 'skill_tool' || type === 'tool') {
+        var toolName = args[0] != null ? escapeHtml(String(args[0])) : '工具';
+        var toolNameRaw = args[0] != null ? String(args[0]) : '';
+        var toolArgs = args[1];
+        var detailContent = formatToolArgs(toolArgs);
+        var resultContent = (log.result != null && log.result !== '') ? escapeHtml(String(log.result)) : '';
+        var detailHtml = '<div class="tool-call-detail">' +
+            '<div class="tool-call-detail-label">调用参数</div>' +
+            (detailContent ? escapeHtml(detailContent) : '—');
+        if (resultContent) {
+            detailHtml += '<div class="tool-call-detail-label" style="margin-top:10px;">调用结果</div>' +
+                '<div class="tool-call-result">' + resultContent + '</div>';
+        }
+        detailHtml += '</div>';
+        return '<div class="thinking-step thinking-step-tool" data-tool-name="' + escapeHtml(toolNameRaw) + '">' +
+            '<div class="thinking-step-row">' +
+            '<span class="thinking-step-num">' + step + '</span>' +
+            '<div class="tool-call-header" onclick="toggleToolCall(this)" title="点击展开/收起">' +
+            '<span class="tool-call-name"><i class="fas fa-wrench"></i> 正在调用 ' + toolName + ' 工具</span>' +
+            '<i class="fas fa-chevron-right tool-call-chevron"></i>' +
+            '</div></div>' +
+            detailHtml +
+            '</div>';
+    }
+
+    /* 未知类型：回退为简单一行 */
+    var argsStr = args.map(function(a) { return typeof a === 'object' ? JSON.stringify(a) : String(a); }).join(', ');
+    if (argsStr.length > 80) argsStr = argsStr.substring(0, 80) + '…';
+    return '<div class="thinking-step">' +
+        '<span class="thinking-step-num">' + step + '</span>' +
+        '<div class="thinking-step-body">' +
+        '<div class="thinking-step-title">' + escapeHtml(type) + '</div>' +
+        '<div class="thinking-step-desc">' + escapeHtml(argsStr) + '</div>' +
+        '</div></div>';
 }
 
 function sendQuickPrompt(text) {
@@ -566,10 +725,18 @@ function newChat() {
     loadSessions();
 }
 
-/** 确认后清空当前对话（实际执行新对话） */
-function clearChat() {
-    if (confirm('确定清空当前对话？')) {
-        newChat();
+/** 一键清空全部历史对话 */
+async function clearChat() {
+    if (!confirm('确定清空全部历史对话？此操作不可恢复。')) return;
+    try {
+        const res = await fetch('/api/sessions', { method: 'DELETE' });
+        if (res.ok) {
+            newChat(); /* 会调用 loadSessions() 刷新侧栏列表 */
+        } else {
+            alert('清空失败');
+        }
+    } catch (e) {
+        alert('清空失败: ' + e.message);
     }
 }
 
@@ -672,16 +839,29 @@ function toggleThinking(header) {
 }
 
 /** 打开摄像头弹窗并显示实时画面 */
+/** 获取 MediaDevices（麦克风/摄像头需在 HTTPS 或 localhost 下可用） */
+function getMediaDevices() {
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+        return navigator.mediaDevices;
+    }
+    var msg = '麦克风与摄像头需要在「安全上下文」下使用。请使用 https:// 访问本页面，或在本机通过 http://localhost 访问。';
+    if (!navigator.mediaDevices) {
+        throw new Error(msg);
+    }
+    throw new Error(msg);
+}
+
 async function openCamera() {
     const modal = document.getElementById('cameraModal');
     const video = document.getElementById('cameraVideo');
     modal.style.display = 'flex';
     
     try {
-        cameraStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        var devices = getMediaDevices();
+        cameraStream = await devices.getUserMedia({ video: true });
         video.srcObject = cameraStream;
     } catch(e) {
-        alert('无法访问摄像头: ' + e.message);
+        alert('无法访问摄像头: ' + (e && e.message ? e.message : String(e)));
         modal.style.display = 'none';
     }
 }
@@ -733,7 +913,8 @@ let recordingStream = null;
 /** 请求麦克风并开始录音，松手后自动上传转写并发送 */
 async function startRecording() {
     try {
-        recordingStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        var devices = getMediaDevices();
+        recordingStream = await devices.getUserMedia({ audio: true });
         let mimeType = 'audio/webm';
         if (MediaRecorder.isTypeSupported('audio/mp4')) mimeType = 'audio/mp4';
         
@@ -771,7 +952,7 @@ async function startRecording() {
                 console.error(e);
                 alert('发送失败');
             } finally {
-                chatInput.placeholder = "输入消息...";
+                chatInput.placeholder = "输入你的问题...";
             }
             recordingStream.getTracks().forEach(track => track.stop());
         };

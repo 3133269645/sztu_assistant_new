@@ -72,6 +72,60 @@ general_tools = [
             }
         }
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_cmd",
+            "description": "在允许的工作区目录下执行 Shell：列目录(dir/ls)、建文件夹(mkdir)、移动/复制文件(copy/move)。用户要求「找文件/整理文件/在某文件夹新建文档」且路径在工作区内时，应优先用本工具列目录或建文件夹，再配合 doc_assistant 读写文档。工作目录 work_dir 须为允许列表内的目录。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {
+                        "type": "string",
+                        "description": "要执行的命令，例如：echo hello、mkdir subdir、type file.txt、copy a.txt b.txt（Windows）等。"
+                    },
+                    "work_dir": {
+                        "type": "string",
+                        "description": "可选。工作目录，必须是配置中允许的目录或其子目录；不传则使用默认允许目录（如 data）。"
+                    },
+                    "timeout_seconds": {
+                        "type": "integer",
+                        "description": "可选。命令超时时间（秒），默认 30。"
+                    }
+                },
+                "required": ["command"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_pip",
+            "description": "在当前 Python 环境中执行 pip install 或 pip list，会真实影响运行环境。当子 Agent 或 execute_python_code 报错缺少某模块（如 ModuleNotFoundError）时，可用此工具安装依赖后重试。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "description": "install 或 list。install 表示安装包，list 表示列出已安装包。"
+                    },
+                    "package": {
+                        "type": "string",
+                        "description": "要安装的包名，如 requests、numpy。action 为 install 时必填（若未填 requirement_file）。"
+                    },
+                    "requirement_file": {
+                        "type": "string",
+                        "description": "可选。requirements.txt 路径，用于 pip install -r。"
+                    },
+                    "timeout_seconds": {
+                        "type": "integer",
+                        "description": "可选。超时时间（秒），默认 120。"
+                    }
+                },
+                "required": ["action"]
+            }
+        }
+    },
 ]
 
 # 子 Agent 入口的极简 schema（仅 name + description）

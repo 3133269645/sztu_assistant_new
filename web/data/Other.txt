@@ -1,0 +1,15 @@
+
+
+Question: 截图中展示的基于 executionSteps 的多 Agent 智能投研系统执行日志结构及其工作流程是怎样的？
+
+Answer: 
+1. 系统核心是一个名为 executionSteps 的执行步骤列表，每个元素代表一次子任务执行的完整记录，包括执行者、任务内容、输入参数、输出结果和时间信息。
+2. 每个步骤包含唯一的步骤 ID（id）和执行该步骤的 Agent 标识（agentId），例如 assistant-agent（总助理 Agent）和 equity_research_analyst（股票研究员 Agent），用于体现多 Agent 分工协作关系。
+3. 每个步骤的 description 字段描述本步骤任务内容，例如“为用户提供基于 DCF 工具的特斯拉合理价值评估”，说明该系统支持基于 DCF 模型对特定股票（如特斯拉 TSLA）进行估值。
+4. path 字段表示该步骤调用的内部路由或子系统/接口路径，request 字段记录具体请求参数，如目标股票、所用估值工具（DCF）、预期输出（合理价值区间、关键假设等），用于精确重现调用过程。
+5. response 字段保存该步骤的执行结果（如估值结果、分析结论等），startTime 和 endTime 记录执行起止时间，实现对每个步骤耗时和结果的可追踪与可审计。
+6. 工作流程上，AssistantAgent 负责接收用户请求、理解需求、制定执行计划并将子任务分派给专业 Agent；Equity Research Analyst Agent 负责具体投研任务，如获取财务数据、调用 DCF 工具、生成估值区间与假设说明，再将结果返回给 AssistantAgent。
+7. 整体架构体现出一个可追踪、多 Agent 协作、结构化记录的智能投研系统：分工明确、步骤全链路记录、便于错误追溯和系统调试，也便于后续扩展更多工具或 Agent。
+
+Keywords: executionSteps, 多 Agent 系统, 智能投研, DCF 估值, 执行日志结构
+-----

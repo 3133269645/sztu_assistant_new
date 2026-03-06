@@ -178,6 +178,14 @@ async def save_last_message_extras(session_id: str, body: LastMessageExtras):
     save_sessions()
     return {"status": "success"}
 
+@app.delete("/api/sessions")
+async def clear_all_sessions():
+    """清空全部历史对话。"""
+    global sessions
+    sessions = {}
+    save_sessions()
+    return {"status": "success"}
+
 @app.delete("/api/sessions/{session_id}")
 async def delete_session(session_id: str):
     if session_id in sessions:
