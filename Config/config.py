@@ -9,6 +9,12 @@ MAX_WORKERS = 10
 model_name = "gpt-5.1"
 max_tokens = 8000
 
+# 简单定性任务专用模型（意图识别、问题改写、知识库分类/摘要、推荐问题、计划生成/重规划/摘要等，不涉及工具调用）
+model_name_simple = "gpt-4o"
+
+# Fast 模式专用模型
+model_name_fast = "gpt-4o"
+
 # 技大焦点新闻增量爬虫的起始页码
 JIAODIAN_START_PAGE = 111
 
@@ -20,3 +26,80 @@ ALLOWED_CMD_DIRS = [
     "static/temp_images",
     "captured_content",
 ]
+
+# 知识库 RAG：向量库持久化、召回与精排
+CHROMA_PERSIST_DIR = "data/chroma"
+ENABLE_RERANKER = True
+RERANK_TOP_N = 5
+RECALL_TOP_K = 25
+RERANKER_MODEL = "BAAI/bge-reranker-v2-m3"
+
+# -----------------------------------------------------------------------------
+# 运行时覆盖：从 web/data/config_overrides.json 加载，供 Web 端设置页修改
+# -----------------------------------------------------------------------------
+import json
+import os
+
+_CONFIG_OVERRIDE_KEYS = {
+    "MAX_WORKERS": int,
+    "model_name": str,
+    "max_tokens": int,
+    "model_name_simple": str,
+    "model_name_fast": str,
+    "JIAODIAN_START_PAGE": int,
+    "ALLOWED_CMD_DIRS": list,  # 存为 list，前端传 list 或逗号分隔字符串
+    "CHROMA_PERSIST_DIR": str,
+    "ENABLE_RERANKER": bool,
+    "RERANK_TOP_N": int,
+    "RECALL_TOP_K": int,
+    "RERANKER_MODEL": str,
+}
+
+def _get_overrides_path():
+    return os.path.join(os.path.dirname(__file__), "..", "web", "data", "config_overrides.json")
+
+
+def load_overrides():
+    """从 config_overrides.json 读取并覆盖当前模块的配置项。"""
+    path = _get_overrides_path()
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return
+    g = globals()
+    for k, v in data.items():
+        if k not in _CONFIG_OVERRIDE_KEYS:
+            continue
+        typ = _CONFIG_OVERRIDE_KEYS[k]
+        if typ is list and isinstance(v, str):
+            v = [s.strip() for s in v.split(",") if s.strip()]
+        elif typ is int and v is not None:
+            v = int(v)
+        elif typ is bool and v is not None:
+            v = bool(v) if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes")
+        if k in g:
+            g[k] = v
+
+
+def get_export_config():
+    """返回当前配置的字典，供 API 读取。"""
+    load_overrides()
+    g = globals()
+    return {k: g.get(k) for k in _CONFIG_OVERRIDE_KEYS if k in g}
+
+
+def save_overrides(data: dict):
+    """将覆盖项写入 config_overrides.json。仅写入 _CONFIG_OVERRIDE_KEYS 中的键。"""
+    path = _get_overrides_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    filtered = {k: data[k] for k in _CONFIG_OVERRIDE_KEYS if k in data}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(filtered, f, ensure_ascii=False, indent=2)
+    load_overrides()
+
+
+# 模块加载时应用一次覆盖
+load_overrides()

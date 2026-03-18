@@ -8,14 +8,12 @@ from typing import Dict, List
 from urllib.parse import urljoin
 
 import numpy as np
-import openai
 import requests
 from bs4 import BeautifulSoup
-from dotenv import load_dotenv
 
+from Config.api_key_config import get_simple_client
 from Logs.logs import setup_logging
 
-load_dotenv()
 logger = setup_logging()
 
 
@@ -119,7 +117,6 @@ def run_sztu_news_spider():
 
 
 EMBEDDING_MODEL = "text-embedding-3-small"
-api_key = os.getenv("OPENAI_API_KEY")
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CONTENT_BASE_DIR = os.path.join(_PROJECT_ROOT, "data", "text_校园一卡通")
 TITLE_LIST_FILE = os.path.join(CONTENT_BASE_DIR, "text_title_list.txt")
@@ -127,8 +124,10 @@ TITLE_LIST_FILE = os.path.join(CONTENT_BASE_DIR, "text_title_list.txt")
 
 def search_school_card_text(query_text: str, top_k: int = 3) -> List[Dict]:
     """对校园一卡通标题做语义检索，返回最相似的 top_k 条及对应文件内容。"""
-
-    client = openai.OpenAI(api_key=api_key)
+    client = get_simple_client()
+    if not client:
+        logger.error("未配置简单任务 API，无法进行语义检索")
+        return []
 
     try:
         with open(TITLE_LIST_FILE, 'r', encoding='utf-8') as f:

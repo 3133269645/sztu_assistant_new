@@ -9,6 +9,8 @@ import os
 from contextlib import redirect_stdout, redirect_stderr
 import traceback
 
+from General_functions.utils import resolve_and_validate_path
+
 # 禁止的关键词，用于演示级安全过滤；生产环境需使用沙箱
 FORBIDDEN_KEYWORDS = ["import os", "from os", "import subprocess", "subprocess.", "remove(", "rmdir(", "shutil"]
 
@@ -22,9 +24,10 @@ def execute_python_code(code_input: str, force_run: bool = False) -> str:
     """
     code = code_input.strip()
 
-    if os.path.exists(code_input) and os.path.isfile(code_input):
+    resolved = resolve_and_validate_path(code_input, "file")
+    if resolved is not None:
         try:
-            with open(code_input, 'r', encoding='utf-8') as f:
+            with open(resolved, "r", encoding="utf-8") as f:
                 code = f.read()
         except Exception as e:
             return f"读取文件失败: {e}"

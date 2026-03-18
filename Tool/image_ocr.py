@@ -7,14 +7,12 @@ import os
 from typing import Optional
 
 import requests
-from dotenv import load_dotenv
-from openai import OpenAI
+
+from Config.api_key_config import get_simple_client, get_simple_config
+from General_functions.utils import resolve_and_validate_path
 from Logs.logs import setup_logging
 
-load_dotenv()
 logger = setup_logging()
-_api_key = os.getenv("OPENAI_API_KEY_2")
-client = OpenAI(api_key=_api_key)
 
 # 单张图片最大 5MB，避免请求过大
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -48,16 +46,16 @@ def _read_image_bytes(image_input: str) -> Optional[bytes]:
         else:
             logger.error("下载失败: %s", resp.status_code)
 
-    if data is None and os.path.exists(image_input):
-        with open(image_input, "rb") as f:
+    if data is None:
+        resolved = resolve_and_validate_path(image_input, "file")
+        if resolved is None:
+            logger.error("无效的图片路径或URL: %s", image_input)
+            return None
+        with open(resolved, "rb") as f:
             data = f.read()
         if len(data) > MAX_IMAGE_BYTES:
             logger.error("本地图片过大")
             return None
-
-    if data is None:
-        logger.error("无效的图片路径或URL: %s", image_input)
-        return None
 
     return data
 
@@ -75,13 +73,18 @@ def encode_image_to_data_url(image_input: str) -> Optional[str]:
 def call_image_ocr(
     image_input: str,
     question: str = "这张图片里有什么？请详细描述。",
-    model: str = "gpt-4o",
+    model: Optional[str] = None,
 ) -> str:
     """调用多模态模型对图片进行识别，返回对指定问题的文本回答。"""
     data_url = encode_image_to_data_url(image_input)
     if data_url is None:
         return "图片读取或编码失败。"
 
+    client = get_simple_client()
+    if not client:
+        return "配置错误: 请在设置中完成简单任务 API 配置"
+    if model is None:
+        model = (get_simple_config() or {}).get("model") or "gpt-4o"
     logger.info("开始识别图片: model=%s", model)
     try:
         response = client.chat.completions.create(

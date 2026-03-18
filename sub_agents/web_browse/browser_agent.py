@@ -8,28 +8,22 @@ import json
 import logging
 from typing import List, Union
 
-from dotenv import load_dotenv
 from selenium import webdriver
 from selenium.webdriver.edge.service import Service as EdgeService
 from selenium.webdriver.edge.options import Options as EdgeOptions
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
-from openai import OpenAI
 
+from Config.api_key_config import get_simple_client
 from prompt.Browser_agent_prompt import browser_agent_system_prompt
 from General_functions.utils import extract_json_from_text
 
 logger = logging.getLogger("BrowserAgent")
-load_dotenv()
 
 
 def get_vision_client():
-    """获取支持视觉的 OpenAI 客户端，用于截图理解与决策。"""
-    api_key = os.getenv("OPENAI_API_KEY_2")
-    if not api_key:
-        logger.warning("未找到 OPENAI_API_KEY_2，尝试使用 OPENAI_API_KEY")
-        api_key = os.getenv("OPENAI_API_KEY")
-    return OpenAI(api_key=api_key, base_url="https://api.openai.com/v1")
+    """获取支持视觉的 OpenAI 客户端，用于截图理解与决策。使用简单任务配置。"""
+    return get_simple_client()
 
 
 def init_driver(headless=False):
@@ -151,6 +145,8 @@ def run_browser_agent(goal: str, url: str) -> Union[str, List[str]]:
     返回结果字符串或截图路径列表。
     """
     client = get_vision_client()
+    if not client:
+        return "未配置简单任务 API，请在设置中完成 API 配置后再使用浏览器助手。"
     driver = init_driver(headless=False) # 有头模式方便观察
     try:
         logger.info(f"正在访问: {url}")

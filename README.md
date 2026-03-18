@@ -1,66 +1,22 @@
 # SZTU 智能学生助手（浪子）
 
-[![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
-[![License](https://img.shields.io/badge/License-Internal-yellow.svg)](./LICENSE)
-
-面向**深圳技术大学（SZTU）**场景的多智能体校园助手系统。基于大语言模型（LLM）的 Function Calling 能力，实现任务规划、多工具调度、RAG 知识库与长期记忆，为师生提供校园信息查询、教务服务、文档处理与网页浏览等一体化能力。
-
----
-
-## 目录
-
-- [功能概述](#功能概述)
-- [系统架构](#系统架构)
-- [项目结构](#项目结构)
-- [环境与依赖](#环境与依赖)
-- [配置说明](#配置说明)
-- [快速开始](#快速开始)
-- [已接入能力](#已接入能力)
-- [知识库与 RAG](#知识库与-rag)
-- [扩展开发](#扩展开发)
-- [注意事项](#注意事项)
-
----
+面向深圳技术大学（SZTU）的多智能体校园助手。基于 LLM 的 Function Calling，实现任务规划、多工具调度、RAG 知识库与长期记忆，提供校园信息、教务、文档处理、网页浏览等能力。
 
 ## 功能概述
 
-| 能力域         | 说明 |
-|----------------|------|
-| **多智能体协同** | 主 Agent（浪子）负责意图识别与任务分解，按场景路由至校园信息、学生教务、网页浏览、文档助手等子 Agent。 |
-| **多工具协同**   | 支持 Google 搜索、图片识别（OCR）、Python 代码执行、Shell 命令（受限目录）、pip 安装等通用工具。 |
-| **RAG 知识库**   | 对话中自动沉淀有价值信息，经分类与摘要写入知识库；检索采用向量 + BM25 + RRF 混合策略，并支持查询改写。 |
-| **多模态交互**   | 支持文本、语音转写（Web）、图片理解；Web 端支持会话管理、个人资料、文件上传与流式输出。 |
-
----
+| 能力         | 说明 |
+|--------------|------|
+| 多智能体协同 | 主 Agent（浪子）做意图识别与任务分解，按场景路由到校园信息、学生教务、网页浏览、文档助手等子 Agent。 |
+| 多工具       | Google 搜索、图片识别、Python 执行、Shell（项目根下）、pip 安装、工作区目录树等。 |
+| RAG 知识库   | 对话内容经分类与摘要写入知识库；检索为向量 + BM25 + RRF，支持查询改写。 |
+| 多模态       | 文本、语音转写、图片理解；Web 支持会话、个人资料、文件上传、流式输出与停止生成。 |
 
 ## 系统架构
 
-```
-                    ┌─────────────────────────────────────────────────────────┐
-                    │                    用户输入（Web / CLI）                   │
-                    └─────────────────────────────┬───────────────────────────┘
-                                                  │
-                    ┌─────────────────────────────▼─────────────────────────────┐
-                    │  Run.py — 主循环 (run_master_agent)                        │
-                    │  · 意图分类 → 知识库检索 → 构建 Prompt → 调用 LLM (tools)   │
-                    └─────────────────────────────┬─────────────────────────────┘
-                                                  │
-         ┌────────────────────────────────────────┼────────────────────────────────────────┐
-         │                                        │                                        │
-         ▼                                        ▼                                        ▼
-┌─────────────────┐                  ┌─────────────────────┐                  ┌─────────────────────┐
-│  通用工具        │                  │  子 Agent 路由      │                  │  知识沉淀            │
-│  · google_search│                  │  · campus_info      │                  │  · 分类 → 摘要       │
-│  · analyze_image│                  │  · student_service  │                  │  · 写入 School /     │
-│  · execute_     │                  │  · web_browse       │                  │    Personal / Other  │
-│    python_code  │                  │  · doc_assistant    │                  └─────────────────────┘
-│  · run_cmd      │                  └─────────────────────┘
-│  · run_pip      │
-└─────────────────┘
-```
-
-- **入口**：CLI 为 `Run.py` 的 `main()`；Web 为 `web/server.py` 的 FastAPI 应用，通过 `/api/chat` 调用 `run_master_agent`。
-- **子 Agent**：每个子 Agent 独立 system prompt + 专用 tools，在主循环中通过 LLM 选择后以 `run_sub_agent()` 执行，可多轮 tool call 直至返回最终文本。
+- **入口**：CLI 用 `Run.py`；Web 用 `web/server.py`，通过 `/api/chat` 调用主 Agent。
+- **主循环**：意图分类 → 知识库检索 → 构建 Prompt → LLM 选择工具或子 Agent。
+- **通用工具**：google_search、analyze_image、execute_python_code、run_cmd、run_pip、get_workspace_folder_tree（目录树）等；**知识库检索**由 `rag` 模块提供（search_knowledge_base 等）。
+- **子 Agent**：campus_info、student_service、web_browse、doc_assistant；各自有独立 prompt 与 tools，可多轮调用直至返回文本。
 
 ---
 
@@ -70,9 +26,13 @@
 sztu_new/
 ├── Run.py                      # 主程序入口：主 Agent 循环、子 Agent 调度、通用工具与知识库写入
 ├── Config/
-│   └── config.py               # 全局配置：模型名、max_tokens、并发数、爬虫起始页、允许的 CMD 工作目录
+│   ├── config.py               # 全局配置：模型名、max_tokens、并发数、爬虫起始页等
+│   ├── api_key_config.py       # API 配置读写（main/fast/simple 及预设）、构建 OpenAI 客户端
+│   └── api_key.json            # API 密钥与模型配置（勿提交至版本库）
 ├── Logs/
-│   └── logs.py                 # 日志模块：按脚本与时间生成日志文件，队列异步写盘
+│   ├── __init__.py
+│   ├── logs.py                 # 日志模块：setup_logging、init_app_logging；按模块与日期写 Logs/log/
+│   └── log/                    # 日志目录：app_YYYYMMDD.log（全局）、各模块_YYYYMMDD.log
 ├── General_functions/
 │   └── utils.py                # 通用函数：format_history、extract_json_from_text、build_time_info、build_profile_info 等
 ├── profile/
@@ -85,17 +45,21 @@ sztu_new/
 │   ├── Knowledge_base_summary_prompt.py  # 知识库摘要
 │   ├── Query_rewrite_prompt.py # 查询改写
 │   ├── Query_recommend.py      # 推荐追问
+│   ├── Plan_generate_prompt.py # 计划生成与重规划
 │   └── Browser_agent_prompt.py # 浏览器子 Agent 决策提示词
 ├── Tool/
 │   ├── tools_description.py   # 主模型可见的工具 Schema（通用工具 + 各子 Agent 入口）
 │   ├── Google_search.py       # Google 自定义搜索
 │   ├── image_ocr.py           # 图片识别（OCR/多模态）
 │   ├── python_code.py         # Python 代码执行
-│   ├── run_cmd.py             # 受限目录下 Shell 命令执行
+│   ├── run_cmd.py             # 项目根下 Shell 执行（含 get_workspace_folder_tree、Windows 兼容）
 │   ├── run_pip.py             # pip install / pip list
-│   ├── search_knowledge_base.py  # 知识库索引、混合检索、查询改写
 │   ├── content_summarizer.py  # 对话摘要与知识提炼
 │   └── audio_utils.py         # 语音转文字（Web 上传后调用）
+├── rag/                       # 知识库 RAG：存储、分块、检索与 Re-ranking
+│   ├── knowledge_store.py     # JSONL 存储、Question/Answer/Keywords 解析
+│   ├── knowledge_chunker.py   # 语义分块与元数据
+│   └── search_knowledge_base.py  # Chroma + BM25 + RRF + Re-ranking
 ├── sub_agents/
 │   ├── campus_info/           # 校园公共信息：技大焦点新闻、一卡通、图书馆
 │   │   ├── __init__.py        # 子 Agent 注册（name、description、prompt、tools、function_registry）
@@ -120,9 +84,11 @@ sztu_new/
 │       ├── tools.py
 │       └── doc_tools.py       # read_document、write_document、list_documents（由 tools 引用）
 ├── data/                      # 知识库与离线数据（运行时可生成）
-│   ├── School.txt             # 校园类知识
-│   ├── Personal.txt           # 个人类知识
-│   ├── Other.txt              # 其他
+│   ├── knowledge.jsonl        # RAG 知识库结构化存储（Question/Answer/Keywords）
+│   ├── chroma/                # 向量库持久化目录（由 Chroma 自动创建）
+│   ├── School.txt             # 校园类知识（可选，兼容旧版）
+│   ├── Personal.txt           # 个人类知识（可选）
+│   ├── Other.txt              # 其他（可选）
 │   └── text_技大焦点/         # 技大焦点新闻爬取结果
 ├── web/                       # Web 服务
 │   ├── server.py              # FastAPI：聊天流式接口、会话、个人资料、上传、语音转写
@@ -161,21 +127,17 @@ sztu_new/
 
 ## 配置说明
 
-在项目根目录创建 `.env` 文件（勿提交至版本库）：
+**环境变量**（可选）：在项目根目录创建 `.env` 文件（勿提交至版本库），用于部分默认 API 或 Google 搜索：
 
 ```env
-# 主模型 API（对话、分类、摘要等），可配置 base_url 指向兼容 OpenAI 的推理服务
 OPENAI_API_KEY=sk-xxxxxx
-
-# 可选：视觉/Embedding 等若使用不同 Key
-OPENAI_API_KEY_2=sk-xxxxxx
-
-# Google 自定义搜索（Tool/Google_search.py）
 GOOGLE_API_KEY=xxxxxx
 GOOGLE_CSE_ID=xxxxxx
 ```
 
-- `Config/config.py` 中可修改：`model_name`、`max_tokens`、`MAX_WORKERS`、`JIAODIAN_START_PAGE`、`ALLOWED_CMD_DIRS`（`run_cmd` 与文档助手工作区）。
+**API 与模型配置**：通过 Web 端「设置」或直接编辑 `Config/api_key.json` 配置主模式（main）、Fast 模式（fast）、简单任务（simple）的 model、api_key、base_url；可添加多组预设并切换。未配置时运行会提示在设置中完成 API 配置。
+
+- `Config/config.py` 中可修改：`MAX_WORKERS`、`JIAODIAN_START_PAGE`、`ALLOWED_CMD_DIRS`、知识库 RAG 相关等。`run_cmd` 与文档助手的工作区为项目根及其子目录。
 
 ---
 
@@ -190,7 +152,8 @@ python -m venv venv
 venv\Scripts\activate
 # Linux/macOS:
 # source venv/bin/activate
-执行 `pip install -r requirements.txt`
+pip install -r requirements.txt
+```
 
 ### 2. 配置环境变量
 
@@ -226,21 +189,22 @@ python web/server.py
 | 通用工具   | `google_search` | Google 自定义搜索 | 校外资讯、背景知识、新闻 |
 | 通用工具   | `analyze_image` | 图片识别与描述 | 用户上传图片、网页截图内容提取 |
 | 通用工具   | `execute_python_code` | 执行 Python 代码 | 计算、简单数据处理 |
-| 通用工具   | `run_cmd` | 在允许目录下执行 Shell | 建目录、列目录、移动/复制文件 |
+| 通用工具   | `run_cmd` | 项目根下执行 Shell（Windows 下 ls→dir 等） | 建目录、列目录、移动/复制文件 |
+| 通用工具   | `get_workspace_folder_tree` | 获取工作区目录树（仅文件夹） | 找文件前先看整体结构，再进具体目录查 |
 | 通用工具   | `run_pip` | pip install / list | 安装缺失依赖、排查环境 |
 | 子 Agent   | `campus_info` | 校内新闻、一卡通、图书馆 | “最近技大焦点新闻”“图书馆开放时间”“一卡通余额查询” |
 | 子 Agent   | `student_service` | 教务成绩等（需学号密码） | “查上学期成绩”“查 GPA” |
 | 子 Agent   | `web_browse` | 浏览器打开页面、操作、截图、识图 | “打开某链接并提取正文”“截一张图并识别” |
-| 子 Agent   | `doc_assistant` | 工作区内文档读/写/列 | “在实习周报文件夹里新建周报”“读这个 docx 并摘要” |
+| 子 Agent   | `doc_assistant` | 工作区内文档读/写/列（路径以项目根解析；找文件先目录树再进目录查） | “在实习周报文件夹里新建周报”“读这个 docx 并摘要” |
 
 ---
 
 ## 知识库与 RAG
 
-1. **写入**：每轮对话结束后，主流程根据助手回复做**分类**（School/Personal/Other）与**摘要**，追加写入 `data/School.txt`、`data/Personal.txt` 或 `data/Other.txt`。
-2. **检索**：  
-   - 对用户输入做**意图分类**与**查询改写**（结合历史），再在对应知识库内做**向量 + BM25** 混合检索，RRF 融合后取 top_k 注入主 Prompt。
-3. **索引**：启动时调用 `load_and_index_all()` 构建/更新知识库索引（向量与 BM25）。
+1. **写入**：每轮对话结束后，主流程根据助手回复做**分类**（School/Personal/Other）与**摘要**，解析为 Question/Answer/Keywords 后写入 `data/knowledge.jsonl`，并增量更新向量索引（Chroma 与内存 BM25）。
+2. **检索**：对用户输入做**意图分类**与**查询改写**（结合历史），在对应知识库内做**向量（Chroma）+ BM25** 混合检索、RRF 融合，再经 **Re-ranking**（如 bge-reranker）取 top_k 注入主 Prompt。
+3. **索引**：启动时调用 `load_and_index_all()` 从 Chroma 持久化加载或从 JSONL + 旧版 `.txt` 构建/更新索引；若存在 `data/School.txt` 等旧文件且 Chroma 为空，会自动迁移一次到 Chroma。
+4. **配置**：`Config.config` 中可配置 `CHROMA_PERSIST_DIR`、`ENABLE_RERANKER`、`RERANK_TOP_N`、`RECALL_TOP_K`。
 
 ---
 
@@ -256,8 +220,8 @@ python web/server.py
 
 - **浏览器 Agent**：依赖本机 Chrome/Edge，使用 `webdriver-manager` 管理驱动；首次运行可能需下载驱动。
 - **教务查分**：需真实学号与密码，仅用于本地模拟登录，请勿将 `.env` 或含密码的配置提交到仓库。
-- **日志**：运行日志位于 `Logs/log/`（按脚本与时间命名），便于排查问题。
-- **工作区与安全**：`run_cmd` 与 `doc_assistant` 仅允许在 `Config.config.ALLOWED_CMD_DIRS` 指定目录下操作，请勿随意扩大范围。
+- **日志**：运行日志位于 `Logs/log/`。主入口启动时会调用 `init_app_logging()`，所有模块的日志会输出到控制台并写入 `app_YYYYMMDD.log`；部分模块另有按模块名与日期命名的独立日志文件。格式为 `%(asctime)s [%(levelname)s] %(name)s:%(lineno)d - %(message)s`，便于后期查错。
+- **工作区与找文件**：`run_cmd` 与 `doc_assistant` 的工作区为项目根及子目录。找文件时先调 `get_workspace_folder_tree` 看目录结构，再进具体目录用 `run_cmd`/`list_documents`。回复或 Plan 步骤结果中涉及找到/生成的文件时，须写明完整路径，便于后续步骤或用户使用。
 
 ---
 

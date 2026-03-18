@@ -1,0 +1,19 @@
+{
+  "MAX_WORKERS": 10,
+  "model_name": "gpt-5.1",
+  "max_tokens": 8192,
+  "model_name_simple": "gpt-4o",
+  "model_name_fast": "gpt-4o",
+  "JIAODIAN_START_PAGE": 111,
+  "ALLOWED_CMD_DIRS": [
+    "data",
+    "static/temp_docs",
+    "static/temp_images",
+    "captured_content"
+  ],
+  "CHROMA_PERSIST_DIR": "data/chroma",
+  "ENABLE_RERANKER": true,
+  "RERANK_TOP_N": 3,
+  "RECALL_TOP_K": 25,
+  "RERANKER_MODEL": "BAAI/bge-reranker-v2-m3"
+}

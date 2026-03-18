@@ -11,6 +11,8 @@ import datetime
 import logging
 from typing import Dict, List, Union
 
+from General_functions.utils import resolve_and_validate_path, resolve_project_path
+
 logger = logging.getLogger(__name__)
 
 SUPPORTED_EXTENSIONS = {".txt", ".csv", ".docx", ".md", ".json"}
@@ -20,13 +22,14 @@ def read_document(file_path: str) -> Dict[str, Union[str, bool]]:
     """
     读取指定路径的文档文件，解析后以 Markdown 格式返回内容。
     支持格式：txt / csv / docx / md / json
+    路径为相对路径时，基于项目根（sztu_new）解析，例如 web/static/temp_docs/xxx.docx。
     """
-    file_path = os.path.abspath(file_path)
-    logger.info("read_document 请求路径: %s, 存在: %s", file_path, os.path.exists(file_path))
-
-    if not os.path.exists(file_path):
-        logger.warning("read_document 文件不存在: %s", file_path)
+    resolved = resolve_and_validate_path(file_path, "file")
+    if resolved is None:
+        logger.warning("read_document 文件不存在或路径无效: %s", file_path)
         return {"success": False, "error": f"文件不存在: {file_path}"}
+    file_path = resolved
+    logger.info("read_document 请求路径: %s, 存在: %s", file_path, True)
 
     ext = os.path.splitext(file_path)[1].lower()
     if ext not in SUPPORTED_EXTENSIONS:
@@ -66,8 +69,9 @@ def write_document(file_path: str, content: str, file_type: str = "") -> Dict[st
     在指定路径创建或覆写文档文件。
     file_type 可选，不提供时从 file_path 后缀推断。
     支持格式：txt / csv / docx / md / json
+    路径为相对路径时，基于项目根（sztu_new）解析。
     """
-    file_path = os.path.abspath(file_path)
+    file_path = resolve_project_path(file_path)
     ext = file_type.lower().strip() if file_type else os.path.splitext(file_path)[1].lower()
     if not ext.startswith("."):
         ext = "." + ext
@@ -107,11 +111,12 @@ def write_document(file_path: str, content: str, file_type: str = "") -> Dict[st
 def list_documents(directory: str = ".") -> Dict[str, Union[str, bool, list]]:
     """
     列出指定目录下所有支持格式的文档文件，返回文件名、大小和修改时间。
+    路径为相对路径时，基于项目根（sztu_new）解析。
     """
-    directory = os.path.abspath(directory)
-
-    if not os.path.isdir(directory):
+    resolved = resolve_and_validate_path(directory, "dir")
+    if resolved is None:
         return {"success": False, "error": f"目录不存在: {directory}"}
+    directory = resolved
 
     try:
         files = []
@@ -286,7 +291,7 @@ def _write_docx(file_path: str, content: str) -> None:
             level = len(heading_match.group(1))
             doc.add_heading(heading_match.group(2), level=level)
         elif stripped.startswith("|") and "|" in stripped[1:]:
-            # 跳过 Markdown 表格分隔行
+            # 跳过 Markdown 表格分隔符行
             cells = [c.strip() for c in stripped.strip("|").split("|")]
             if all(c.replace("-", "") == "" for c in cells):
                 continue

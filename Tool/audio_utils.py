@@ -4,15 +4,30 @@
 
 import os
 import subprocess
-from openai import OpenAI
+
+from Config.api_key_config import get_simple_client
+from General_functions.utils import resolve_and_validate_path
+
+
+def _get_ffmpeg_exe():
+    """优先使用 pip 安装的 imageio-ffmpeg 自带的 ffmpeg，否则用系统 PATH 中的 ffmpeg。"""
+    try:
+        import imageio_ffmpeg
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe and os.path.isfile(exe):
+            return exe
+    except Exception:
+        pass
+    return "ffmpeg"
 
 
 def convert_to_wav(input_path: str) -> str:
     """使用 ffmpeg 将音频转为 16kHz 单声道 WAV，便于识别。成功返回输出路径，失败返回空串。"""
     output_path = os.path.splitext(input_path)[0] + "_converted.wav"
+    ffmpeg_exe = _get_ffmpeg_exe()
     try:
         subprocess.run(
-            ["ffmpeg", "-y", "-i", input_path, "-ar", "16000", "-ac", "1", "-sample_fmt", "s16", output_path],
+            [ffmpeg_exe, "-y", "-i", input_path, "-ar", "16000", "-ac", "1", "-sample_fmt", "s16", output_path],
             check=True,
             capture_output=True
         )
@@ -21,29 +36,36 @@ def convert_to_wav(input_path: str) -> str:
         return ""
 
 
+# 转录模型：whisper-1 兼容多数 OpenAI 兼容接口（含 LiteLLM）；若你的后端支持 gpt-4o-transcribe 可改为该值
+TRANSCRIBE_MODEL = os.environ.get("TRANSCRIBE_MODEL", "whisper-1")
+
+
 def transcribe_audio(file_path: str) -> str:
     """
-    对音频文件进行语音转文字：非 wav/mp3/m4a 先转为 wav，再调用 OpenAI 转录 API。
-    返回识别文本或错误信息字符串。
+    对音频文件进行语音转文字：非 wav 时尽量用 ffmpeg 转为 16kHz 单声道 WAV 再调用转录 API，兼容性更好。
+    使用 whisper-1 模型（多数代理/自建均支持）；返回识别文本或错误信息字符串。
     """
     temp_wav = None
     try:
-        api_key = os.getenv("OPENAI_API_KEY_2")
-        if not api_key:
-            return "配置错误: 缺少 OPENAI_API_KEY_2"
-        if not os.path.exists(file_path):
+        client = get_simple_client()
+        if not client:
+            return "配置错误: 请在设置中完成简单任务 API 配置"
+        resolved = resolve_and_validate_path(file_path, "file")
+        if resolved is None and not os.path.exists(file_path):
             return "文件不存在"
+        if resolved is not None:
+            file_path = resolved
 
         ext = os.path.splitext(file_path)[1].lower()
-        if ext not in ['.wav', '.mp3', '.m4a']:
+        # 非 wav 时优先转为 wav，避免 webm/m4a 等格式被后端拒收
+        if ext != ".wav":
             temp_wav = convert_to_wav(file_path)
             if temp_wav and os.path.exists(temp_wav):
                 file_path = temp_wav
 
-        client = OpenAI(api_key=api_key)
         with open(file_path, "rb") as audio_file:
             transcript = client.audio.transcriptions.create(
-                model="gpt-4o-transcribe",
+                model=TRANSCRIBE_MODEL,
                 file=audio_file
             )
         return transcript.text

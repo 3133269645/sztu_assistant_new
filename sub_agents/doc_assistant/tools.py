@@ -3,24 +3,32 @@
 # =============================================================================
 
 from sub_agents.doc_assistant.doc_tools import read_document, write_document, list_documents
-from Tool.run_cmd import run_cmd as run_cmd_tool
+from Tool.run_cmd import run_cmd as run_cmd_tool, get_workspace_folder_tree
 
 TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "get_workspace_folder_tree",
+            "description": "获取工作区目录树（仅文件夹、不含具体文件名），动态返回。找具体文件时：先调本工具定位可能目录 → 再进入这些目录用 run_cmd/list_documents 看该层具体文件并判断。成功找到文件后，回复中须写明完整路径（如 web/static/temp_docs/日记模板.docx），勿只写「已找到《xx》」。",
+            "parameters": {"type": "object", "properties": {}, "required": []}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "run_cmd",
-            "description": "在允许的工作区目录下执行 Shell，查看目录结构、查找文件。【搜索/查找类任务第一步必须先用本工具】用 dir 或 ls（可带 work_dir 如 static/temp_docs）列目录，或用 dir *关键词* /b 按名称搜索。禁止在搜索任务中第一轮只调用 list_documents 而不先调用本工具。",
+            "description": "在允许的工作区目录下执行 Shell，查看目录结构、查找文件。【搜索第一步必须先用本工具】查找时先用 ls 或 dir /b 看当前目录；对当前目录下的每一个子文件夹都必须单独进入再 ls/dir /b 或 list_documents，不得跳过任何子文件夹。禁止使用 dir /s 或一次命令带多个文件名。",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "command": {
                         "type": "string",
-                        "description": "要执行的命令，如 dir、ls、dir /ad /b、dir *实习* /b 等。"
+                        "description": "要执行的命令。查找时用 ls 或 dir /b 列当前目录；对列出的每一个子文件夹都必须单独指定 work_dir 再查，不得跳过任一子目录。禁止 dir /s 或一次带多个文件名。"
                     },
                     "work_dir": {
                         "type": "string",
-                        "description": "可选。工作目录，须在允许列表内（如 static/temp_docs、data），不传则用默认允许目录。"
+                        "description": "可选。工作目录，为项目根下的子目录（如 data、static/temp_docs）；不传则从项目根查起，可查整个项目下所有文件与文件夹。"
                     },
                     "timeout_seconds": {
                         "type": "integer",
@@ -77,7 +85,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "list_documents",
-            "description": "列出指定目录下支持格式的文档（txt/csv/docx/md/json），返回文件名、大小、修改时间。【禁止在搜索/查找任务中作为第一轮唯一调用】须先调用 run_cmd 查看目录结构后再用。若本目录无目标，须再 run_cmd 列子目录并对子目录继续 list_documents。",
+            "description": "列出指定目录下支持格式的文档（txt/csv/docx/md/json），返回文件名、大小、修改时间。【禁止在搜索/查找任务中作为第一轮唯一调用】须先 run_cmd 看目录结构；若本目录无目标，须 run_cmd 列子目录并对列出的每一个子目录逐个调用 list_documents，不得跳过任何子文件夹。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -97,4 +105,5 @@ FUNCTION_REGISTRY = {
     "write_document": write_document,
     "list_documents": list_documents,
     "run_cmd": run_cmd_tool,
+    "get_workspace_folder_tree": get_workspace_folder_tree,
 }

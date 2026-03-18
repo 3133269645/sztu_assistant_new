@@ -10,11 +10,24 @@
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
 <body>
+    <!-- 未配置 API 时全屏强提示，禁用对话 -->
+    <div class="api-config-required-overlay" id="apiConfigRequiredOverlay" style="display: none;">
+        <div class="api-config-required-box">
+            <h2>请先完成 API 配置</h2>
+            <p>请先在系统设置中配置主模式、Fast 模式与简单任务的 API Key 与模型，保存后再使用对话功能。</p>
+            <button type="button" class="save-btn" id="openApiConfigBtn"><i class="fas fa-cog"></i> 打开 API 配置</button>
+        </div>
+    </div>
     <div class="app-container">
         <!-- Sidebar -->
         <div class="sidebar">
             <div class="brand">
-                <div class="logo" id="brandLogo">🤖</div>
+                <div class="brand-row">
+                    <div class="logo" id="brandLogo">🤖</div>
+                    <button type="button" class="settings-trigger" id="settingsTriggerBtn" title="系统设置">
+                        <i class="fas fa-sliders-h"></i>
+                    </button>
+                </div>
                 <div class="title">浪子助手</div>
                 <div class="subtitle">SZTU AI Campus Assistant</div>
             </div>
@@ -51,27 +64,65 @@
         <!-- Main Chat Area -->
         <div class="main-chat">
             <div class="chat-header">
-                <div class="model-info">
-                    <span class="model-name">SZTU-Agent</span>
-                    <span class="status-badge">Online</span>
-                </div>
-            </div>
-
-            <div class="chat-messages" id="chatContainer">
-                <div class="welcome-screen" id="welcomeScreen">
-                    <h1>🎓 欢迎使用 SZTU 智能助手</h1>
-                    <p>我是浪子，你的校园生活 AI 伙伴。</p>
-                    <div class="quick-prompts">
-                        <button onclick="sendQuickPrompt('最新校园新闻有哪些？')">📰 最新校园新闻</button>
-                        <button onclick="sendQuickPrompt('查询图书馆藏书')">📚 图书馆藏书</button>
-                        <button onclick="sendQuickPrompt('帮我查一下成绩')">🎓 查询成绩</button>
-                        <button onclick="sendQuickPrompt('今天食堂有什么菜？')">🍽️ 食堂菜单</button>
+                <!-- Hidden select for JS: fast | pro | plan -->
+                <select id="planModeSelect" style="display: none;">
+                    <option value="fast">Fast</option>
+                    <option value="pro" selected>Pro</option>
+                    <option value="plan">Plan</option>
+                </select>
+                <div class="chat-header-left">
+                    <div class="model-info">
+                        <span class="model-name">SZTU-Agent</span>
+                        <span class="status-badge">Online</span>
                     </div>
                 </div>
-                <!-- Messages will be injected here -->
+                <div class="chat-header-center">
+                    <div class="mode-switch-container" id="modeSwitchBtn" title="点击切换模式: Fast ⇋ Pro ⇋ Plan">
+                        <div class="mode-switch-track">
+                            <span class="mode-label-text" data-for="fast">Fast</span>
+                            <span class="mode-label-text" data-for="pro">Pro</span>
+                            <span class="mode-label-text" data-for="plan">Plan</span>
+                        </div>
+                        <div class="mode-switch-knob">
+                            <div class="knob-halo"></div>
+                            <!-- optional icon inside knob -->
+                        </div>
+                    </div>
+                </div>
+                <div class="chat-header-right"></div>
+            </div>
+
+            <div class="chat-messages-wrap">
+                <div class="chat-messages" id="chatContainer">
+                    <div class="welcome-screen" id="welcomeScreen">
+                        <h1>🎓 欢迎使用 SZTU 智能助手</h1>
+                        <p>我是浪子，你的校园生活 AI 伙伴。</p>
+                        <div class="quick-prompts">
+                            <button onclick="sendQuickPrompt('最新校园新闻有哪些？')">📰 最新校园新闻</button>
+                            <button onclick="sendQuickPrompt('查询图书馆藏书')">📚 图书馆藏书</button>
+                            <button onclick="sendQuickPrompt('帮我查一下成绩')">🎓 查询成绩</button>
+                            <button onclick="sendQuickPrompt('今天食堂有什么菜？')">🍽️ 食堂菜单</button>
+                        </div>
+                    </div>
+                    <!-- Messages will be injected here -->
+                </div>
+                <!-- Plan 模式：需要用户补充信息时显示的侧边面板，与主输入框分离 -->
+                <div class="plan-ask-panel" id="planAskPanel" style="display: none;">
+                    <div class="plan-ask-panel-title">需要你补充</div>
+                    <div class="plan-ask-panel-question" id="planAskQuestion"></div>
+                    <div class="plan-ask-panel-input-wrap">
+                        <textarea id="planAskInput" class="plan-ask-panel-input" placeholder="请输入补充信息…" rows="2"></textarea>
+                        <button type="button" class="plan-ask-panel-btn" id="planAskSubmit">发送</button>
+                    </div>
+                </div>
             </div>
 
             <div class="chat-input-area">
+                <div class="stop-bar" id="stopBar" style="display: none;">
+                    <button type="button" class="stop-btn" id="stopBtn" title="停止生成">
+                        <i class="fas fa-stop"></i>
+                    </button>
+                </div>
                 <div class="input-wrapper">
                     <!-- Image Preview -->
                     <div class="image-preview-container" id="imagePreviewContainer">
@@ -111,58 +162,275 @@
     <!-- Profile Modal -->
     <div class="modal" id="profileModal">
         <div class="modal-content modal-content-profile">
-            <div class="modal-header">
-                <h2>👤 编辑个人信息</h2>
+            <div class="modal-header profile-header">
+                <div class="header-left">
+                    <h2><i class="fas fa-id-card-alt"></i> 个人档案</h2>
+                    <p class="header-subtitle">管理你的个人信息与助手形象</p>
+                </div>
                 <button class="close-btn" id="closeProfileBtn">&times;</button>
             </div>
-            <div class="modal-body modal-body-two-col">
-                <div class="profile-form-col">
+            
+            <div class="modal-body modal-body-profile">
+                <!-- Left Column: Form -->
+                <div class="profile-form-section">
                     <form id="profileForm">
-                        <div class="form-group">
-                            <label>姓名</label>
-                            <input type="text" name="name" placeholder="真实姓名">
+                        <h3 class="section-title"><i class="fas fa-user-edit"></i> 基本信息</h3>
+                        
+                        <div class="form-row">
+                            <div class="form-group half">
+                                <label><i class="fas fa-signature"></i> 姓名</label>
+                                <input type="text" name="name" placeholder="真实姓名">
+                            </div>
+                            <div class="form-group half">
+                                <label><i class="fas fa-graduation-cap"></i> 年级</label>
+                                <input type="text" name="grade" placeholder="例如：2024级">
+                            </div>
                         </div>
+
                         <div class="form-group">
-                            <label>年级</label>
-                            <input type="text" name="grade" placeholder="例如：2024级">
-                        </div>
-                        <div class="form-group">
-                            <label>专业</label>
+                            <label><i class="fas fa-book-reader"></i> 专业</label>
                             <input type="text" name="major" placeholder="例如：计算机科学与技术">
                         </div>
+
                         <div class="form-group">
-                            <label>学号</label>
+                            <label><i class="fas fa-id-badge"></i> 学号</label>
                             <input type="text" name="student_id" placeholder="用于教务系统登录">
                         </div>
+
                         <div class="form-group">
-                            <label>密码</label>
-                            <input type="password" name="password" placeholder="教务系统密码（仅本地存储）">
+                            <label><i class="fas fa-lock"></i> 教务密码</label>
+                            <div class="password-input-wrapper">
+                                <input type="password" name="password" id="profilePassword" placeholder="仅本地存储，用于自动登录">
+                                <button type="button" class="toggle-password-btn" onclick="toggleProfilePassword()">
+                                    <i class="fas fa-eye"></i>
+                                </button>
+                            </div>
+                            <p class="form-hint">密码仅保存在本地文件中，用于辅助查询成绩等功能。</p>
                         </div>
-                        <button type="submit" class="save-btn">保存信息</button>
+
+                        <div class="form-actions">
+                            <button type="submit" class="save-btn profile-save-btn">
+                                <i class="fas fa-save"></i> 保存修改
+                            </button>
+                        </div>
                     </form>
                 </div>
-                <div class="avatar-edit-col">
-                    <h3 class="avatar-section-title">🖼️ 头像设置</h3>
-                    <div class="avatar-block">
-                        <label class="avatar-label">用户头像</label>
-                        <div class="avatar-preview-wrap">
-                            <div class="avatar-preview-circle" id="userAvatarPreview">
+
+                <!-- Right Column: Avatars -->
+                <div class="profile-avatar-section">
+                    <h3 class="section-title"><i class="fas fa-image"></i> 形象设置</h3>
+                    
+                    <div class="avatar-card">
+                        <div class="avatar-preview-container">
+                            <div class="avatar-preview-large" id="userAvatarPreview">
                                 <span class="avatar-placeholder">👤</span>
                             </div>
+                            <div class="avatar-overlay">
+                                <i class="fas fa-camera"></i>
+                            </div>
                             <input type="file" id="userAvatarInput" accept="image/*" style="display: none;">
-                            <button type="button" class="avatar-upload-btn" id="userAvatarUploadBtn">上传头像</button>
+                        </div>
+                        <div class="avatar-info">
+                            <h4>用户头像</h4>
+                            <button type="button" class="btn-text" id="userAvatarUploadBtn">更换图片</button>
                         </div>
                     </div>
-                    <div class="avatar-block">
-                        <label class="avatar-label">助手头像</label>
-                        <div class="avatar-preview-wrap">
-                            <div class="avatar-preview-circle" id="assistantAvatarPreview">
+
+                    <div class="avatar-card">
+                        <div class="avatar-preview-container">
+                            <div class="avatar-preview-large" id="assistantAvatarPreview">
                                 <span class="avatar-placeholder">🤖</span>
                             </div>
+                            <div class="avatar-overlay">
+                                <i class="fas fa-camera"></i>
+                            </div>
                             <input type="file" id="assistantAvatarInput" accept="image/*" style="display: none;">
-                            <button type="button" class="avatar-upload-btn" id="assistantAvatarUploadBtn">上传头像</button>
+                        </div>
+                        <div class="avatar-info">
+                            <h4>助手头像</h4>
+                            <button type="button" class="btn-text" id="assistantAvatarUploadBtn">更换图片</button>
                         </div>
                     </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div class="modal" id="settingsModal">
+        <div class="modal-content modal-content-settings">
+            <div class="modal-header">
+                <h2><i class="fas fa-cog"></i> 系统设置</h2>
+                <button class="close-btn" id="closeSettingsBtn">&times;</button>
+            </div>
+            <div class="modal-body-settings-layout">
+                <div class="settings-loading-overlay" id="settingsLoadingOverlay" style="display: none;">
+                    <span class="settings-loading-spinner"><i class="fas fa-spinner fa-spin"></i></span>
+                    <span>加载配置中...</span>
+                </div>
+                <!-- Sidebar Tabs -->
+                <div class="settings-sidebar">
+                    <button class="settings-tab-btn active" data-tab="api">
+                        <i class="fas fa-key"></i> API 配置
+                    </button>
+                    <button class="settings-tab-btn" data-tab="rag">
+                        <i class="fas fa-database"></i> 知识库 RAG
+                    </button>
+                    <button class="settings-tab-btn" data-tab="tools">
+                        <i class="fas fa-tools"></i> 工具与爬虫
+                    </button>
+                </div>
+
+                <!-- Content Area -->
+                <div class="settings-main-content">
+                    
+                    <!-- 1. API Config Tab -->
+                    <div id="tab-api" class="settings-tab-pane active">
+                        <div class="settings-section">
+                            <h3>🔑 API 连接设置</h3>
+                            <p class="form-hint">配置各个模式的大模型连接信息。Main 为主对话，Fast 为快速回复，Simple 为定性任务。</p>
+                            
+                            <div class="preset-select-row">
+                                <div class="form-group">
+                                    <label>当前使用的预设</label>
+                                    <select id="globalPresetSelect" style="display:none;"></select>
+                                    <div class="custom-select-container" id="globalPresetCustom">
+                                        <div class="custom-select-trigger" tabindex="0">
+                                            <span class="selected-text">未选预设</span>
+                                            <i class="fas fa-chevron-down arrow"></i>
+                                        </div>
+                                        <div class="custom-options"></div>
+                                    </div>
+                                    <p class="current-preset-label">当前使用：<span id="currentPresetLabel">无</span></p>
+                                </div>
+                            </div>
+
+                            <div class="api-blocks">
+                                <div class="api-block">
+                                    <h4><i class="fas fa-robot"></i> 主模式 (Main)</h4>
+                                    <div class="form-group">
+                                        <label>模型名称</label>
+                                        <input type="text" name="main_model" id="mainModel" placeholder="如 gpt-4o">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>API Key</label>
+                                        <input type="password" name="main_api_key" id="mainApiKey" placeholder="留空不修改">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Base URL (选填)</label>
+                                        <input type="text" name="main_base_url" id="mainBaseUrl" placeholder="https://...">
+                                    </div>
+                                </div>
+
+                                <div class="api-block">
+                                    <h4><i class="fas fa-bolt"></i> Fast 模式</h4>
+                                    <div class="form-group">
+                                        <label>模型名称</label>
+                                        <input type="text" name="fast_model" id="fastModel" placeholder="如 gpt-4o-mini">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>API Key</label>
+                                        <input type="password" name="fast_api_key" id="fastApiKey" placeholder="留空不修改">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Base URL (选填)</label>
+                                        <input type="text" name="fast_base_url" id="fastBaseUrl" placeholder="">
+                                    </div>
+                                </div>
+
+                                <div class="api-block">
+                                    <h4><i class="fas fa-brain"></i> 简单任务 (Simple)</h4>
+                                    <div class="form-group">
+                                        <label>模型名称</label>
+                                        <input type="text" name="simple_model" id="simpleModel" placeholder="如 gpt-4o-mini">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>API Key</label>
+                                        <input type="password" name="simple_api_key" id="simpleApiKey" placeholder="留空不修改">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Base URL (选填)</label>
+                                        <input type="text" name="simple_base_url" id="simpleBaseUrl" placeholder="">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="presets-management">
+                                <h4><i class="fas fa-bookmark"></i> 预设管理</h4>
+                                <ul id="presetsList"></ul>
+                                <div class="form-inline">
+                                    <label>保存时同时存为预设（选填）：</label>
+                                    <input type="text" id="newPresetName" placeholder="输入名称则一并存为预设，不填则仅保存配置">
+                                </div>
+                            </div>
+
+                            <button type="button" class="save-btn" id="saveApiConfigBtn">
+                                <i class="fas fa-save"></i> 保存 API 配置
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Business Config Form (Wraps Model, RAG, Tools) -->
+                    <form id="settingsForm" style="display: contents;">
+                        
+                        <!-- 3. RAG Settings Tab -->
+                        <div id="tab-rag" class="settings-tab-pane">
+                            <div class="settings-section">
+                                <h3><i class="fas fa-database"></i> 知识库检索增强 (RAG)</h3>
+                                
+                                <div class="form-group">
+                                    <label>向量库持久化目录</label>
+                                    <input type="text" name="CHROMA_PERSIST_DIR" placeholder="data/chroma">
+                                </div>
+                                <div class="form-group form-group-checkbox">
+                                    <label>
+                                        <input type="checkbox" name="ENABLE_RERANKER" checked>
+                                        启用 Reranker 精排 (推荐开启)
+                                    </label>
+                                </div>
+                                <div class="form-group">
+                                    <label>Reranker 模型路径/名称</label>
+                                    <input type="text" name="RERANKER_MODEL" placeholder="BAAI/bge-reranker-v2-m3">
+                                </div>
+                                <div class="form-group">
+                                    <label>Reranker 保留条数 (Top-N)</label>
+                                    <input type="number" name="RERANK_TOP_N" min="1" max="20" placeholder="5">
+                                </div>
+                                <div class="form-group">
+                                    <label>初筛召回数量 (Recall Top-K)</label>
+                                    <input type="number" name="RECALL_TOP_K" min="5" max="100" placeholder="25">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 4. Tools Settings Tab -->
+                        <div id="tab-tools" class="settings-tab-pane">
+                            <div class="settings-section">
+                                <h3><i class="fas fa-tools"></i> 工具与爬虫设置</h3>
+                                
+                                <div class="form-group">
+                                    <label>最大工作线程数</label>
+                                    <input type="number" name="MAX_WORKERS" min="1" max="32" placeholder="10">
+                                </div>
+                                <div class="form-group">
+                                    <label>技大焦点新闻爬虫 - 起始页码</label>
+                                    <input type="number" name="JIAODIAN_START_PAGE" min="1" placeholder="111">
+                                </div>
+                                <div class="form-group">
+                                    <label>CMD 工具允许的工作目录 (逗号分隔)</label>
+                                    <input type="text" name="ALLOWED_CMD_DIRS" placeholder="data, static/temp_docs, ...">
+                                    <p class="form-hint" style="margin-top:4px;">限制 Agent 只能在这些目录下执行文件操作，增强安全性。</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Global Business Save Button (Hidden in API tab) -->
+                        <div class="business-save-bar" id="businessSaveBar" style="display: none;">
+                            <button type="submit" class="save-btn settings-save-btn" id="saveBusinessConfigBtn">
+                                <i class="fas fa-save"></i> 保存业务设置
+                            </button>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>

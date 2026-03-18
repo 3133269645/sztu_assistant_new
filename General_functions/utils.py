@@ -10,8 +10,12 @@
 #   3. build_time_info        - 构建当前时间与学期信息文本
 #   4. build_profile_info     - 将用户个人信息构建为注入 prompt 的文本
 #   5. log_execution_summary  - 输出一轮执行的统计报告（耗时、Token 等）
+#   6. get_project_root       - 项目根目录（含 Run.py、Tool/）
+#   7. resolve_and_validate_path - 校验、拼接、存在性检查，存在则返回完整路径
+#   8. resolve_project_path   - 仅拼接与项目内校验（写新文件等场景用）
 # =============================================================================
 
+import os
 import re
 import json
 import datetime
@@ -19,6 +23,69 @@ import logging
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# 6. get_project_root / resolve_and_validate_path / resolve_project_path
+# ---------------------------------------------------------------------------
+
+def get_project_root() -> str:
+    """项目根目录（包含 Run.py 和 Tool/ 的目录）。"""
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _path_under_root(resolved: str, root: str) -> bool:
+    """解析后的路径是否在 root 之下（禁止 .. 逃逸）。"""
+    try:
+        root_norm = os.path.normpath(root)
+        res_norm = os.path.normpath(resolved)
+        common = os.path.commonpath([res_norm, root_norm])
+        return common == root_norm
+    except ValueError:
+        return False
+
+
+def resolve_and_validate_path(path: str, kind: str = "file") -> Optional[str]:
+    """
+    通用路径入口：接收文件/目录位置，校验在项目内、按项目根拼接、检查存在性；
+    存在则返回完整绝对路径，否则返回 None。
+    kind: "file" 仅文件, "dir" 仅目录, "any" 文件或目录均可。
+    """
+    path = (path or "").strip()
+    root = get_project_root()
+    if not path:
+        resolved = root
+    elif os.path.isabs(path):
+        resolved = os.path.normpath(path)
+    else:
+        resolved = os.path.normpath(os.path.join(root, path))
+    if not _path_under_root(resolved, root):
+        return None
+    if kind == "file" and not os.path.isfile(resolved):
+        return None
+    if kind == "dir" and not os.path.isdir(resolved):
+        return None
+    if kind == "any" and not os.path.exists(resolved):
+        return None
+    return resolved
+
+
+def resolve_project_path(path: str) -> str:
+    """
+    仅做拼接与项目内校验，不检查存在性。用于写新文件等场景（目标可不存在）。
+    空或相对路径按项目根拼接，绝对路径则 normpath；必须在项目根之下。
+    """
+    path = (path or "").strip()
+    root = get_project_root()
+    if not path:
+        return os.path.normpath(root)
+    if os.path.isabs(path):
+        resolved = os.path.normpath(path)
+    else:
+        resolved = os.path.normpath(os.path.join(root, path))
+    if not _path_under_root(resolved, root):
+        return os.path.normpath(root)
+    return resolved
 
 
 # ---------------------------------------------------------------------------

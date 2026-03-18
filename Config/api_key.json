@@ -1,0 +1,39 @@
+{
+  "main": {
+    "model": "gpt-5.1",
+    "base_url": "https://deepseek.akusre.com/v1",
+    "api_key": "sk-hQhuPYf3b2lISg7c8b6c04A760Fc411bBa5d50A710354e85"
+  },
+  "fast": {
+    "model": "gpt-4o-mini",
+    "base_url": "http://10.0.197.70:4000",
+    "api_key": "sk-GROwSLz1-NeCLnHlyy9uAg"
+  },
+  "simple": {
+    "model": "gpt-5.1",
+    "base_url": "http://10.0.197.70:4000",
+    "api_key": "sk-GROwSLz1-NeCLnHlyy9uAg"
+  },
+  "presets": [
+    {
+      "id": "preset_1773384015452",
+      "name": "1",
+      "main": {
+        "model": "gpt-5.1",
+        "api_key": "sk-hQhuPYf3b2lISg7c8b6c04A760Fc411bBa5d50A710354e85",
+        "base_url": "https://deepseek.akusre.com/v1"
+      },
+      "fast": {
+        "model": "",
+        "api_key": "",
+        "base_url": ""
+      },
+      "simple": {
+        "model": "",
+        "api_key": "",
+        "base_url": ""
+      }
+    }
+  ],
+  "current_preset_id": "preset_1773384015452"
+}

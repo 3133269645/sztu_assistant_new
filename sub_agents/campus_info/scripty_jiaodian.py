@@ -8,14 +8,12 @@ from typing import Dict, List, Set
 from urllib.parse import urljoin
 
 import numpy as np
-import openai
 import requests
 from bs4 import BeautifulSoup
-from dotenv import load_dotenv
 
+from Config.api_key_config import get_simple_client
 from Logs.logs import setup_logging
 
-load_dotenv()
 logger = setup_logging()
 
 
@@ -210,7 +208,6 @@ def run_sztu_news_spider_incremental(start_page: int = 109) -> None:
 
 
 EMBEDDING_MODEL = "text-embedding-3-small"
-api_key = os.getenv("OPENAI_API_KEY")
 _PROJECT_ROOT_2 = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CONTENT_BASE_DIR = os.path.join(_PROJECT_ROOT_2, "data", "text_技大焦点")
 TITLE_LIST_FILE = os.path.join(CONTENT_BASE_DIR, "text_title_list.txt")
@@ -220,7 +217,10 @@ def search_jiaodian_news(query_text: str, top_k: int = 3) -> List[Dict]:
     """
     对技大焦点标题做语义检索，返回最相似的 top_k 条及对应全文内容。
     """
-    client = openai.OpenAI(api_key=api_key)
+    client = get_simple_client()
+    if not client:
+        logger.error("未配置简单任务 API，无法进行语义检索")
+        return []
 
     try:
         with open(TITLE_LIST_FILE, 'r', encoding='utf-8') as f:
