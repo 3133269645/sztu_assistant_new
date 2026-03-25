@@ -1,8 +1,10 @@
 # =============================================================================
-# 知识库检索：Chroma 持久化、查询优化、向量+BM25 混合检索、RRF 融合、Re-ranking
+# 知识库检索：Chroma 持久化；用户原问句做向量召回，再对候选 BM25 重排
 # =============================================================================
 
 import os
+import shutil
+import threading
 from typing import Any, Dict, List, Optional
 
 import jieba
@@ -10,17 +12,9 @@ import numpy as np
 from rank_bm25 import BM25Okapi
 from openai import OpenAI
 
-from Config.config import (
-    CHROMA_PERSIST_DIR,
-    ENABLE_RERANKER,
-    RERANK_TOP_N,
-    RECALL_TOP_K,
-    RERANKER_MODEL,
-)
-from Config.api_key_config import get_simple_client, get_simple_config
-from General_functions.utils import format_history
+import Config.config as config_module
+from Config.api_key_config import get_simple_client
 from Logs.logs import setup_logging
-from prompt.Query_rewrite_prompt import QUERY_REWRITE_PROMPT
 from rag.knowledge_store import get_items_by_category
 from rag.knowledge_chunker import chunk_item
 
@@ -41,54 +35,70 @@ FILE_MAP = {
 KNOWLEDGE_INDEXES: Dict[str, Dict[str, Any]] = {}
 
 # Chroma 客户端与 collection（延迟初始化）
+# None：未初始化；False：本进程已放弃 Chroma（未安装或持久化不可恢复）
 _chroma_client = None
 _chroma_collection = None
+_chroma_rebuilt_once = False
 
 
 def _get_chroma():
-    global _chroma_client, _chroma_collection
-    if _chroma_client is None:
-        try:
-            import chromadb
-            persist_path = os.path.join(BASE_DIR, CHROMA_PERSIST_DIR)
-            os.makedirs(persist_path, exist_ok=True)
-            _chroma_client = chromadb.PersistentClient(path=persist_path)
-            _chroma_collection = _chroma_client.get_or_create_collection(
-                name="knowledge",
-                metadata={"hnsw:space": "cosine"},
-            )
-        except ImportError:
-            logger.warning("chromadb 未安装，将回退到仅从 JSONL + 内存索引")
-            _chroma_client = False
-    return _chroma_client, _chroma_collection
-
-
-def optimize_query(query: str, history: List[Dict[str, Any]], client: Optional[OpenAI] = None) -> str:
     """
-    用大模型对用户查询做改写/扩展，结合近期对话历史，使查询更利于知识库检索。
+    延迟初始化 Chroma。若持久化目录损坏（常见：半成品 chroma.sqlite、版本升级后 schema 不一致），
+    会清空 data/chroma 后重试一次；仍失败则本进程禁用 Chroma，走纯内存索引路径。
     """
-    if client is None:
-        client = get_simple_client()
-    cfg = get_simple_config()
-    model = (cfg or {}).get("model") or ""
-    recent_history = (history or [])[-4:]
-    formatted_history = format_history(recent_history, empty_text="无历史对话")
+    global _chroma_client, _chroma_collection, _chroma_rebuilt_once
+    if _chroma_client is False:
+        return None, None
+    if _chroma_client is not None:
+        return _chroma_client, _chroma_collection
+
     try:
-        if not client or not model:
-            return query
-        response = client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": QUERY_REWRITE_PROMPT.format(history=formatted_history, query=query)},
-                {"role": "user", "content": query},
-            ],
+        import chromadb
+    except ImportError:
+        logger.warning("chromadb 未安装，将回退到仅从 JSONL + 内存索引")
+        _chroma_client = False
+        return None, None
+
+    persist_path = os.path.join(BASE_DIR, getattr(config_module, "CHROMA_PERSIST_DIR", "data/chroma"))
+    os.makedirs(persist_path, exist_ok=True)
+
+    def _open_and_validate():
+        c = chromadb.PersistentClient(path=persist_path)
+        col = c.get_or_create_collection(
+            name="knowledge",
+            metadata={"hnsw:space": "cosine"},
         )
-        optimized_query = response.choices[0].message.content.strip()
-        logger.info("查询优化: '%s' -> '%s'", query, optimized_query)
-        return optimized_query
+        # 触发元数据库访问；损坏时在此抛错而非等到首次 get/query
+        col.count()
+        return c, col
+
+    try:
+        _chroma_client, _chroma_collection = _open_and_validate()
     except Exception as e:
-        logger.warning("查询优化失败，使用原始查询: %s", e)
-        return query
+        if not _chroma_rebuilt_once:
+            _chroma_rebuilt_once = True
+            logger.warning(
+                "Chroma 持久化异常（如 no such table: collections / 库损坏），将清空 %s 后重建: %s",
+                persist_path,
+                e,
+            )
+            try:
+                shutil.rmtree(persist_path, ignore_errors=True)
+                os.makedirs(persist_path, exist_ok=True)
+                _chroma_client, _chroma_collection = _open_and_validate()
+                logger.info("Chroma 已重建空库；知识条目将在下次 load_and_index_all 或写入时重新灌入")
+            except Exception as e2:
+                logger.error("Chroma 重建失败，本进程不再使用持久化向量库: %s", e2)
+                _chroma_client = False
+                _chroma_collection = None
+        else:
+            logger.error("Chroma 再次初始化失败: %s", e)
+            _chroma_client = False
+            _chroma_collection = None
+
+    if _chroma_client is False:
+        return None, None
+    return _chroma_client, _chroma_collection
 
 
 def custom_splitter(text: str) -> List[str]:
@@ -161,55 +171,59 @@ def _build_index_for_category(client: OpenAI, category: str) -> Optional[Dict[st
     若 Chroma 为空则从 JSONL + 可选 legacy .txt 灌数后再读。
     """
     client_chroma, coll = _get_chroma()
+    chunks: Optional[List[str]] = None
+    chunk_ids: Optional[List[str]] = None
+    indexed_via_chroma = False
 
     # 1) 若使用 Chroma：先确保有数据（从 JSONL 增量写入 + 可选 legacy 迁移）
     if client_chroma and coll is not None:
-        existing = coll.get(where={"category": category}, include=["documents", "metadatas"])
-        existing_ids = set(existing["ids"]) if existing and existing["ids"] else set()
-        existing_item_ids = set()
-        if existing and existing.get("metadatas"):
-            for m in existing["metadatas"]:
-                if m and m.get("item_id") and not str(m.get("item_id", "")).startswith("legacy"):
-                    existing_item_ids.add(m["item_id"])
+        try:
+            existing = coll.get(where={"category": category}, include=["documents", "metadatas"])
+            existing_ids = set(existing["ids"]) if existing and existing["ids"] else set()
+            existing_item_ids = set()
+            if existing and existing.get("metadatas"):
+                for m in existing["metadatas"]:
+                    if m and m.get("item_id") and not str(m.get("item_id", "")).startswith("legacy"):
+                        existing_item_ids.add(m["item_id"])
 
-        # 从 JSONL 取该类别条目，未在 Chroma 的则分块并写入
-        items = get_items_by_category(category)
-        for item in items:
-            iid = item.get("id")
-            if not iid or iid in existing_item_ids:
-                continue
-            q, a, kw = item.get("question", ""), item.get("answer", ""), item.get("keywords", "")
-            chunks_with_meta = chunk_item(iid, category, q, a, kw)
-            if not chunks_with_meta:
-                continue
-            ids_add = []
-            docs_add = []
-            metas_add = []
-            for c in chunks_with_meta:
-                cid = f"{iid}_{c['metadata']['chunk_index']}"
-                ids_add.append(cid)
-                docs_add.append(c["text"])
-                metas_add.append({**c["metadata"], "category": category})
-            if ids_add and _add_chunks_to_chroma(client, category, ids_add, docs_add, metas_add):
-                existing_item_ids.add(iid)
+            items = get_items_by_category(category)
+            for item in items:
+                iid = item.get("id")
+                if not iid or iid in existing_item_ids:
+                    continue
+                q, a, kw = item.get("question", ""), item.get("answer", ""), item.get("keywords", "")
+                chunks_with_meta = chunk_item(iid, category, q, a, kw)
+                if not chunks_with_meta:
+                    continue
+                ids_add = []
+                docs_add = []
+                metas_add = []
+                for c in chunks_with_meta:
+                    cid = f"{iid}_{c['metadata']['chunk_index']}"
+                    ids_add.append(cid)
+                    docs_add.append(c["text"])
+                    metas_add.append({**c["metadata"], "category": category})
+                if ids_add and _add_chunks_to_chroma(client, category, ids_add, docs_add, metas_add):
+                    existing_item_ids.add(iid)
 
-        # 若该类别在 Chroma 中仍无文档，尝试从 legacy .txt 迁移一次
-        if not existing_ids and not existing_item_ids:
-            legacy_chunks = _load_legacy_txt_chunks(category)
-            if legacy_chunks:
-                ids_add = [f"legacy_{category}_{i}" for i in range(len(legacy_chunks))]
-                docs_add = [c["text"] for c in legacy_chunks]
-                metas_add = [{**c["metadata"], "category": category} for c in legacy_chunks]
-                _add_chunks_to_chroma(client, category, ids_add, docs_add, metas_add)
+            if not existing_ids and not existing_item_ids:
+                legacy_chunks = _load_legacy_txt_chunks(category)
+                if legacy_chunks:
+                    ids_add = [f"legacy_{category}_{i}" for i in range(len(legacy_chunks))]
+                    docs_add = [c["text"] for c in legacy_chunks]
+                    metas_add = [{**c["metadata"], "category": category} for c in legacy_chunks]
+                    _add_chunks_to_chroma(client, category, ids_add, docs_add, metas_add)
 
-        # 从 Chroma 读出该类别全部文档，用于构建 chunks / chunk_ids / bm25
-        result = coll.get(where={"category": category}, include=["documents", "metadatas"])
-        if not result or not result.get("ids"):
-            return None
-        chunk_ids = result["ids"]
-        chunks = result["documents"]
-    else:
-        # 2) 无 Chroma：从 JSONL 分块 + legacy .txt 合并，仅内存索引（与旧版兼容）
+            result = coll.get(where={"category": category}, include=["documents", "metadatas"])
+            if result and result.get("ids"):
+                chunk_ids = result["ids"]
+                chunks = result["documents"]
+                indexed_via_chroma = True
+        except Exception as e:
+            logger.warning("Chroma 构建类别 %s 索引失败，回退内存路径: %s", category, e)
+
+    if not indexed_via_chroma:
+        # 2) 无 Chroma 或 Chroma 异常：从 JSONL 分块 + legacy .txt 合并，仅内存索引
         all_chunks = []
         all_ids = []
         items = get_items_by_category(category)
@@ -228,16 +242,14 @@ def _build_index_for_category(client: OpenAI, category: str) -> Optional[Dict[st
         chunk_ids = all_ids
         chunks = all_chunks
 
-    # 为 Chroma 路径下已有 chunks 生成 embedding 并写入（仅当 Chroma 有数据但来自 legacy 时可能缺 embedding）
-    # 此处假定 Chroma 中已有 embeddings；若无 Chroma 则需在内存中算 embedding 供检索用
-    if not client_chroma or coll is None:
-        # 纯内存模式：需要 embeddings
+    # Chroma 路径：检索时用 coll.query；纯内存路径：需要 embeddings 矩阵
+    if indexed_via_chroma:
+        embeddings = None
+    else:
         emb = _embed_chunks(client, chunks)
         if not emb:
             return None
         embeddings = np.array(emb)
-    else:
-        embeddings = None  # 检索时用 Chroma.query 的 query_embeddings
 
     tokenized = [list(jieba.cut(d)) for d in chunks]
     bm25 = BM25Okapi(tokenized)
@@ -272,25 +284,20 @@ def load_and_index_all() -> None:
             logger.warning("类别 %s 无有效索引", category)
 
 
-def _rerank(query: str, doc_list: List[str], top_n: int) -> List[int]:
-    """对 doc_list 按与 query 的相关性重排，返回 top_n 的索引列表。"""
-    if not doc_list or top_n <= 0:
-        return []
-    try:
-        from FlagEmbedding import FlagReranker
-        if not hasattr(_rerank, "_model"):
-            _rerank._model = FlagReranker(RERANKER_MODEL, use_fp16=False)
-        model = _rerank._model
-        pairs = [[query, d] for d in doc_list]
-        scores = model.compute_score(pairs)
-        if isinstance(scores, float):
-            scores = [scores]
-        indexed = list(enumerate(scores))
-        indexed.sort(key=lambda x: x[1], reverse=True)
-        return [idx for idx, _ in indexed[:top_n]]
-    except Exception as e:
-        logger.warning("Re-ranking 失败，使用原顺序: %s", e)
-        return list(range(min(top_n, len(doc_list))))
+_kb_index_lock = threading.Lock()
+_kb_index_ready = False
+
+
+def ensure_knowledge_index_loaded() -> None:
+    """首次检索或写入前构建索引；避免进程启动时全量 load 阻塞 UI。"""
+    global _kb_index_ready
+    if _kb_index_ready:
+        return
+    with _kb_index_lock:
+        if _kb_index_ready:
+            return
+        load_and_index_all()
+        _kb_index_ready = True
 
 
 def search_knowledge_base(
@@ -300,94 +307,102 @@ def search_knowledge_base(
     top_k: int = 5,
 ) -> List[Dict]:
     """
-    按意图选择知识库，查询改写后做向量+BM25 混合检索、RRF 融合，
-    再对召回结果做 Re-ranking，最终返回 top_k 条。
+    按意图选择知识库；用用户原问句做向量召回 RECALL_TOP_K 条候选，再 BM25 重排；
+    仅保留 BM25 分数 ≥ KNOWLEDGE_MIN_SCORE 的片段，再取至多 top_k 条注入对话。
     """
-    client = get_simple_client()
-    if not client:
-        logger.error("未配置简单任务 API 密钥")
-        return []
-
-    index_data = KNOWLEDGE_INDEXES.get(intent)
-    if not index_data:
-        logger.warning("类别 %s 的索引为空，请先调用 load_and_index_all()", intent)
-        return []
-
-    search_query = optimize_query(query_text, history or [], client)
-
-    chunks = index_data["chunks"]
-    chunk_ids = index_data["chunk_ids"]
-    bm25 = index_data["bm25"]
-    n = len(chunks)
-    chunk_id_to_index = {cid: i for i, cid in enumerate(chunk_ids)}
-
-    # 向量检索：Chroma 或内存
-    client_chroma, coll = _get_chroma()
-    if client_chroma and coll is not None and index_data.get("embeddings") is None:
-        q_emb = _embed_chunks(client, [search_query])
-        if not q_emb:
+    try:
+        client = get_simple_client()
+        if not client:
+            logger.error("未配置简单任务 API 密钥")
             return []
-        res = coll.query(
-            query_embeddings=q_emb,
-            n_results=min(RECALL_TOP_K, n),
-            where={"category": intent},
-            include=["documents", "distances"],
+
+        ensure_knowledge_index_loaded()
+
+        rk = max(1, min(200, int(getattr(config_module, "RECALL_TOP_K", 12))))
+
+        index_data = KNOWLEDGE_INDEXES.get(intent)
+        if not index_data:
+            logger.warning("类别 %s 的索引为空，请先调用 load_and_index_all()", intent)
+            return []
+
+        search_query = (query_text or "").strip() or (query_text or "")
+
+        chunks = index_data["chunks"]
+        chunk_ids = index_data["chunk_ids"]
+        bm25 = index_data["bm25"]
+        n = len(chunks)
+        chunk_id_to_index = {cid: i for i, cid in enumerate(chunk_ids)}
+        vector_ranked_indices: List[int] = []
+
+        # 向量检索：Chroma 或内存矩阵
+        client_chroma, coll = _get_chroma()
+        if client_chroma and coll is not None and index_data.get("embeddings") is None:
+            q_emb = _embed_chunks(client, [search_query])
+            if not q_emb:
+                return []
+            try:
+                res = coll.query(
+                    query_embeddings=q_emb,
+                    n_results=min(rk, n),
+                    where={"category": intent},
+                    include=["documents", "distances"],
+                )
+                vec_ids = res["ids"][0] if res["ids"] else []
+                vector_ranked_indices = [chunk_id_to_index[cid] for cid in vec_ids if cid in chunk_id_to_index]
+            except Exception as e:
+                logger.warning("Chroma query 失败: %s", e)
+                vector_ranked_indices = []
+        else:
+            emb = index_data.get("embeddings")
+            if emb is None:
+                return []
+            q_emb = _embed_chunks(client, [search_query])
+            if not q_emb:
+                return []
+            scores = np.dot(emb, np.array(q_emb[0]))
+            vector_ranked_indices = np.argsort(scores)[::-1].tolist()[:rk]
+
+        # 两阶段：向量先召回 rk 条候选，BM25 仅对候选打分并重排（O(|Q|·|候选|)，非全库）
+        seen_c: set[int] = set()
+        candidates: List[int] = []
+        for idx in vector_ranked_indices:
+            if idx not in seen_c and 0 <= idx < n:
+                seen_c.add(idx)
+                candidates.append(idx)
+
+        if not candidates:
+            logger.info("知识库检索：无向量候选，跳过 BM25 重排")
+            return []
+
+        tokenized_query = list(jieba.cut(search_query))
+        bm25_on_cand = bm25.get_batch_scores(tokenized_query, candidates)
+        ranked_pairs = sorted(
+            zip(candidates, bm25_on_cand),
+            key=lambda x: x[1],
+            reverse=True,
         )
-        # Chroma 返回为余弦距离：越小越相似，转为相似度 1 - distance
-        vec_ids = res["ids"][0] if res["ids"] else []
-        vec_distances = res["distances"][0] if res.get("distances") else []
-        vector_ranked_indices = [chunk_id_to_index[cid] for cid in vec_ids if cid in chunk_id_to_index]
-        # 对未在 vector 结果中的索引赋予最差秩
-        rank_vec = {idx: RECALL_TOP_K + 100 for idx in range(n)}
-        for r, idx in enumerate(vector_ranked_indices):
-            rank_vec[idx] = r
-    else:
-        # 内存 embedding
-        emb = index_data.get("embeddings")
-        if emb is None:
-            return []
-        q_emb = _embed_chunks(client, [search_query])
-        if not q_emb:
-            return []
-        scores = np.dot(emb, np.array(q_emb[0]))
-        vector_ranked_indices = np.argsort(scores)[::-1].tolist()[:RECALL_TOP_K]
-        rank_vec = {i: RECALL_TOP_K + 100 for i in range(n)}
-        for r, idx in enumerate(vector_ranked_indices):
-            rank_vec[idx] = r
 
-    tokenized_query = list(jieba.cut(search_query))
-    bm25_scores = bm25.get_scores(tokenized_query)
-    bm25_ranked_indices = sorted(range(n), key=lambda i: bm25_scores[i], reverse=True)
-    rank_bm25 = {idx: r for r, idx in enumerate(bm25_ranked_indices)}
+        min_score = float(getattr(config_module, "KNOWLEDGE_MIN_SCORE", 0.5))
+        ranked_pairs = [(idx, sc) for idx, sc in ranked_pairs if float(sc) >= min_score]
 
-    k_rrf = 60
-    rrf_scores = {}
-    for i in range(n):
-        rrf_scores[i] = 1.0 / (k_rrf + rank_vec.get(i, RECALL_TOP_K + 100)) + 1.0 / (k_rrf + rank_bm25.get(i, n))
-    final_ranked_indices = sorted(rrf_scores.keys(), key=lambda x: rrf_scores[x], reverse=True)
-    recall_indices = final_ranked_indices[:RECALL_TOP_K]
-
-    # 精排（Re-ranking）
-    if ENABLE_RERANKER and recall_indices:
-        doc_list = [chunks[i] for i in recall_indices]
-        rerank_order = _rerank(search_query, doc_list, RERANK_TOP_N)
-        final_indices = [recall_indices[j] for j in rerank_order]
-    else:
-        final_indices = recall_indices[:top_k]
-
-    # 若未启用 reranker 或 rerank 未生效，直接按 RRF 取 top_k
-    if not final_indices:
-        final_indices = final_ranked_indices[:top_k]
-
-    results = []
-    for idx in final_indices[:top_k]:
-        results.append({
-            "chunk_index": idx,
-            "score": round(rrf_scores.get(idx, 0), 4),
-            "content": chunks[idx],
-            "chunk_id": chunk_ids[idx] if idx < len(chunk_ids) else None,
-        })
-    return results
+        results = []
+        for idx, sc in ranked_pairs[:top_k]:
+            results.append({
+                "chunk_index": idx,
+                "score": round(float(sc), 4),
+                "content": chunks[idx],
+                "chunk_id": chunk_ids[idx] if idx < len(chunk_ids) else None,
+            })
+        logger.info(
+            "知识库检索：向量候选 %s 条，BM25 重排后过阈值(%s)返回 %s 条",
+            len(candidates),
+            min_score,
+            len(results),
+        )
+        return results
+    except Exception as e:
+        logger.exception("search_knowledge_base 异常，返回空列表: %s", e)
+        return []
 
 
 def add_item_to_index(category: str, item_id: str, question: str, answer: str, keywords: str) -> bool:
@@ -398,6 +413,7 @@ def add_item_to_index(category: str, item_id: str, question: str, answer: str, k
     client = get_simple_client()
     if not client:
         return False
+    ensure_knowledge_index_loaded()
     chunks_with_meta = chunk_item(item_id, category, question, answer, keywords)
     if not chunks_with_meta:
         return False

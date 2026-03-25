@@ -5,7 +5,9 @@
 import json
 import os
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
+import httpx
 from openai import OpenAI
 
 _API_KEY_JSON = "api_key.json"
@@ -32,15 +34,16 @@ def _load_raw() -> Dict[str, Any]:
         return _raw_cache
     _raw_cache = None
     _raw_mtime = None
+    _default = {"main": {}, "fast": {}, "simple": {}, "presets": [], "current_preset_id": None, "feishu": {}}
     if not os.path.isfile(_path):
-        return {"main": {}, "fast": {}, "simple": {}, "presets": [], "current_preset_id": None}
+        return dict(_default)
     try:
         with open(_path, "r", encoding="utf-8") as f:
             data = json.load(f)
     except Exception:
-        return {"main": {}, "fast": {}, "simple": {}, "presets": [], "current_preset_id": None}
+        return dict(_default)
     if not isinstance(data, dict):
-        return {"main": {}, "fast": {}, "simple": {}, "presets": [], "current_preset_id": None}
+        return dict(_default)
     main = data.get("main") or {}
     fast = data.get("fast") or {}
     simple = data.get("simple") or {}
@@ -65,7 +68,16 @@ def _load_raw() -> Dict[str, Any]:
         out_presets.append({"id": pid, "name": name, "main": pmain, "fast": pfast, "simple": psimple})
     presets = out_presets
     current_preset_id = (data.get("current_preset_id") or "").strip() or None
-    _raw_cache = {"main": main, "fast": fast, "simple": simple, "presets": presets, "current_preset_id": current_preset_id}
+    feishu = data.get("feishu")
+    if not isinstance(feishu, dict):
+        feishu = {}
+    feishu = {
+        "enabled": bool(feishu.get("enabled")),
+        "app_id": (feishu.get("app_id") or "").strip(),
+        "app_secret": (feishu.get("app_secret") or "").strip(),
+        "agent_chat_url": (feishu.get("agent_chat_url") or "").strip() or "http://127.0.0.1:8000/api/chat",
+    }
+    _raw_cache = {"main": main, "fast": fast, "simple": simple, "presets": presets, "current_preset_id": current_preset_id, "feishu": feishu}
     _raw_mtime = m
     return _raw_cache
 
@@ -172,7 +184,7 @@ def _block_ok(block: Dict[str, Any]) -> bool:
 def get_api_key_config(masked: bool = True) -> Dict[str, Any]:
     """
     返回整份配置，供 GET /api/api_key_config 使用。
-    masked=True 时对 main/fast/simple 及 presets 中的 api_key 脱敏。
+    masked=True 时对 main/fast/simple 及 presets 中的 api_key 脱敏，以及对 feishu.app_secret 脱敏。
     needs_config=True 表示 main/fast/simple 任一块缺少 model 或 api_key。
     """
     raw = _load_raw()
@@ -180,6 +192,7 @@ def get_api_key_config(masked: bool = True) -> Dict[str, Any]:
     fast = dict(raw.get("fast") or {})
     simple = dict(raw.get("simple") or {})
     presets = list(raw.get("presets") or [])
+    feishu = dict(raw.get("feishu") or {})
 
     needs_config = not (_block_ok(main) and _block_ok(fast) and _block_ok(simple))
 
@@ -187,6 +200,8 @@ def get_api_key_config(masked: bool = True) -> Dict[str, Any]:
         for block in (main, fast, simple):
             if block.get("api_key"):
                 block["api_key"] = _mask_key(block["api_key"])
+        if feishu.get("app_secret"):
+            feishu["app_secret"] = _mask_key(feishu["app_secret"])
         out_presets = []
         for p in presets:
             p = dict(p) if isinstance(p, dict) else {}
@@ -207,6 +222,7 @@ def get_api_key_config(masked: bool = True) -> Dict[str, Any]:
         "simple": simple,
         "presets": presets,
         "current_preset_id": current_preset_id,
+        "feishu": feishu,
         "needs_config": needs_config,
     }
 
@@ -244,11 +260,48 @@ def get_simple_config() -> Dict[str, str]:
     }
 
 
-def _build_client(api_key: str, base_url: str) -> Optional[OpenAI]:
-    """根据 api_key 和 base_url 构建 OpenAI 客户端；base_url 为空则不传 base_url。"""
+def get_feishu_config() -> Dict[str, Any]:
+    """返回飞书块的 { enabled, app_id, app_secret, agent_chat_url }，供 feishu 模块与 Web 使用。"""
+    raw = _load_raw()
+    f = raw.get("feishu") or {}
+    return {
+        "enabled": bool(f.get("enabled")),
+        "app_id": (f.get("app_id") or "").strip(),
+        "app_secret": (f.get("app_secret") or "").strip(),
+        "agent_chat_url": (f.get("agent_chat_url") or "").strip() or "http://127.0.0.1:8000/api/chat",
+    }
+
+
+def get_public_app_base_url() -> str:
+    """
+    用户浏览器可访问的 Web 服务根 URL（无尾斜杠），与 feishu.agent_chat_url 同源。
+    用于在回复中拼完整下载链接；请在设置里将「Agent 聊天 API」指向实际访问地址（含主机与端口）。
+    """
+    try:
+        u = (get_feishu_config().get("agent_chat_url") or "").strip() or "http://127.0.0.1:8000/api/chat"
+        p = urlparse(u)
+        if p.scheme and p.netloc:
+            return f"{p.scheme}://{p.netloc}".rstrip("/")
+    except Exception:
+        pass
+    return "http://127.0.0.1:8000"
+
+
+def _build_client(
+    api_key: str,
+    base_url: str,
+    *,
+    read_timeout: float = 120.0,
+) -> Optional[OpenAI]:
+    """
+    构建 OpenAI 客户端；为 HTTP 设置读超时，避免意图分类、embedding 等在接口无响应时一直卡住。
+    """
     if not (api_key and api_key.strip()):
         return None
-    kwargs = {"api_key": api_key.strip()}
+    kwargs: Dict[str, Any] = {
+        "api_key": api_key.strip(),
+        "timeout": httpx.Timeout(connect=20.0, read=read_timeout, write=120.0, pool=30.0),
+    }
     if base_url and base_url.strip():
         kwargs["base_url"] = base_url.strip()
     return OpenAI(**kwargs)
@@ -257,19 +310,50 @@ def _build_client(api_key: str, base_url: str) -> Optional[OpenAI]:
 def get_main_client() -> Optional[OpenAI]:
     """主模式用 client。"""
     c = get_main_config()
-    return _build_client(c["api_key"], c["base_url"])
+    return _build_client(c["api_key"], c["base_url"], read_timeout=600.0)
 
 
 def get_fast_client() -> Optional[OpenAI]:
     """Fast 模式用 client。"""
     c = get_fast_config()
-    return _build_client(c["api_key"], c["base_url"])
+    return _build_client(c["api_key"], c["base_url"], read_timeout=180.0)
 
 
 def get_simple_client() -> Optional[OpenAI]:
     """简单任务 / 知识库等用 client。"""
     c = get_simple_config()
-    return _build_client(c["api_key"], c["base_url"])
+    return _build_client(c["api_key"], c["base_url"], read_timeout=180.0)
+
+
+def save_feishu_config(feishu_data: Dict[str, Any]) -> None:
+    """仅更新并保存 feishu 块（用于飞书独立版块保存与启用/停用 bot）。"""
+    raw = _load_raw()
+    existing = raw.get("feishu") or {}
+    feishu = dict(existing)
+    if "enabled" in feishu_data:
+        feishu["enabled"] = bool(feishu_data.get("enabled"))
+    if feishu_data.get("app_id") is not None:
+        feishu["app_id"] = (feishu_data.get("app_id") or "").strip()
+    if feishu_data.get("agent_chat_url") is not None:
+        feishu["agent_chat_url"] = (feishu_data.get("agent_chat_url") or "").strip() or "http://127.0.0.1:8000/api/chat"
+    secret = (feishu_data.get("app_secret") or "").strip()
+    if not _is_placeholder_key(secret) and secret:
+        feishu["app_secret"] = secret
+    elif existing.get("app_secret"):
+        feishu["app_secret"] = (existing.get("app_secret") or "").strip()
+    raw["feishu"] = feishu
+    payload = {
+        "main": raw.get("main", {}),
+        "fast": raw.get("fast", {}),
+        "simple": raw.get("simple", {}),
+        "presets": raw.get("presets", []),
+        "current_preset_id": raw.get("current_preset_id"),
+        "feishu": feishu,
+    }
+    os.makedirs(_config_dir, exist_ok=True)
+    with open(_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    clear_cache()
 
 
 def save_api_key_config(data: Dict[str, Any]) -> None:
@@ -286,6 +370,10 @@ def save_api_key_config(data: Dict[str, Any]) -> None:
     if not isinstance(presets, list):
         presets = []
     current_preset_id = (data.get("current_preset_id") or "").strip() or None
+    feishu_in = data.get("feishu")
+    if not isinstance(feishu_in, dict):
+        feishu_in = {}
+    existing_feishu = raw.get("feishu") or {}
 
     existing_main = raw.get("main") or {}
     existing_fast = raw.get("fast") or {}
@@ -335,12 +423,28 @@ def save_api_key_config(data: Dict[str, Any]) -> None:
         out_simple = _merge_preset_block(p.get("simple"), existing.get("simple") or {})
         out_presets.append({"id": pid, "name": name, "main": out_main, "fast": out_fast, "simple": out_simple})
 
+    # 合并 feishu：enabled / app_id / agent_chat_url 直接覆盖；app_secret 占位符则保留原值
+    out_feishu = dict(existing_feishu)
+    out_feishu.setdefault("enabled", False)
+    if "enabled" in feishu_in:
+        out_feishu["enabled"] = bool(feishu_in.get("enabled"))
+    out_feishu["app_id"] = (feishu_in.get("app_id") or "").strip() or (existing_feishu.get("app_id") or "")
+    out_feishu["agent_chat_url"] = (feishu_in.get("agent_chat_url") or "").strip() or (existing_feishu.get("agent_chat_url") or "http://127.0.0.1:8000/api/chat")
+    secret_in = (feishu_in.get("app_secret") or "").strip()
+    if not _is_placeholder_key(secret_in) and secret_in:
+        out_feishu["app_secret"] = secret_in
+    elif existing_feishu.get("app_secret"):
+        out_feishu["app_secret"] = (existing_feishu.get("app_secret") or "").strip()
+    else:
+        out_feishu["app_secret"] = secret_in
+
     payload = {
         "main": main,
         "fast": fast,
         "simple": simple,
         "presets": out_presets,
         "current_preset_id": current_preset_id,
+        "feishu": out_feishu,
     }
     os.makedirs(_config_dir, exist_ok=True)
     with open(_path, "w", encoding="utf-8") as f:

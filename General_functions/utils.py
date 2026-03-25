@@ -92,18 +92,35 @@ def resolve_project_path(path: str) -> str:
 # 1. format_history — 将对话历史列表格式化为可读文本
 # ---------------------------------------------------------------------------
 
-def format_history(history: List[Dict[str, Any]], empty_text: str = "无历史对话记录") -> str:
+# 传入 master_prompt 的对话上下文字符上限，超出部分从最早的消息开始丢弃
+HISTORY_CONTEXT_MAX_CHARS = 3000
+
+
+def format_history(
+    history: List[Dict[str, Any]],
+    empty_text: str = "无历史对话记录",
+    max_chars: Optional[int] = None,
+) -> str:
     """
     将 [{"role": "user", "content": "..."}, ...] 格式的对话历史
-    转为 "用户: ...\n助手: ...\n" 的可读文本。
+    转为 "用户: ...\\n助手: ...\\n" 的可读文本。
+    若指定 max_chars，则只保留从末尾起不超过该字符数的内容（丢弃最早的消息）。
     """
+    if max_chars is None:
+        max_chars = HISTORY_CONTEXT_MAX_CHARS
     if not history:
         return empty_text
+    # 从末尾向前取消息，使总长度不超过 max_chars
     lines = []
-    for h in history:
+    for i in range(len(history) - 1, -1, -1):
+        h = history[i]
         role_name = "用户" if h.get("role") == "user" else "助手"
-        lines.append(f"{role_name}: {h.get('content', '')}")
-    return "\n".join(lines)
+        line = f"{role_name}: {h.get('content', '')}"
+        candidate = "\n".join([line] + lines) if lines else line
+        if len(candidate) > max_chars:
+            break
+        lines.insert(0, line)
+    return "\n".join(lines) if lines else empty_text
 
 
 # ---------------------------------------------------------------------------

@@ -27,12 +27,13 @@ ALLOWED_CMD_DIRS = [
     "captured_content",
 ]
 
-# 知识库 RAG：向量库持久化、召回与精排
+# 知识库 RAG：向量库持久化、召回数量与最终返回条数
 CHROMA_PERSIST_DIR = "data/chroma"
-ENABLE_RERANKER = True
-RERANK_TOP_N = 5
-RECALL_TOP_K = 25
-RERANKER_MODEL = "BAAI/bge-reranker-v2-m3"
+# 向量召回条数；开启 BM25 时亦为 BM25 重排的候选池大小（仅对这些片段算 BM25，非全库）
+RECALL_TOP_K = 12
+KNOWLEDGE_TOP_K = 3  # BM25 重排后注入对话的条数（Web 可配，宜 ≤ RECALL_TOP_K）
+# BM25 分数低于此值的片段不返回（可在 config_overrides.json 覆盖）
+KNOWLEDGE_MIN_SCORE = 0.5
 
 # -----------------------------------------------------------------------------
 # 运行时覆盖：从 web/data/config_overrides.json 加载，供 Web 端设置页修改
@@ -49,10 +50,9 @@ _CONFIG_OVERRIDE_KEYS = {
     "JIAODIAN_START_PAGE": int,
     "ALLOWED_CMD_DIRS": list,  # 存为 list，前端传 list 或逗号分隔字符串
     "CHROMA_PERSIST_DIR": str,
-    "ENABLE_RERANKER": bool,
-    "RERANK_TOP_N": int,
     "RECALL_TOP_K": int,
-    "RERANKER_MODEL": str,
+    "KNOWLEDGE_TOP_K": int,  # BM25 重排后注入对话的条数（Web 可配）
+    "KNOWLEDGE_MIN_SCORE": float,
 }
 
 def _get_overrides_path():
@@ -78,6 +78,8 @@ def load_overrides():
             v = [s.strip() for s in v.split(",") if s.strip()]
         elif typ is int and v is not None:
             v = int(v)
+        elif typ is float and v is not None:
+            v = float(v)
         elif typ is bool and v is not None:
             v = bool(v) if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes")
         if k in g:

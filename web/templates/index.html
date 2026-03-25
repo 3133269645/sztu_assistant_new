@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SZTU 智能学生助手</title>
     <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/mascot/mascot_live2d.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
@@ -49,9 +50,10 @@
 
             <div class="history-section">
                 <div class="section-title">🕒 历史记录</div>
-                <div class="history-list" id="historyList">
-                    <div class="history-item active">当前对话</div>
-                </div>
+                <div class="history-subhead">网页对话</div>
+                <div class="history-list" id="historyListWeb"></div>
+                <div class="history-subhead history-subhead--feishu">飞书对话</div>
+                <div class="history-list" id="historyListFeishu"></div>
             </div>
             
             <div class="bottom-tools">
@@ -89,7 +91,15 @@
                         </div>
                     </div>
                 </div>
-                <div class="chat-header-right"></div>
+                <div class="chat-header-right">
+                    <div class="context-length-wrap" id="contextLengthWrap" title="当前对话上下文长度，建议不超过 8000 字">
+                        <div class="context-length-bar">
+                            <div class="context-length-fill" id="contextLengthFill"></div>
+                        </div>
+                        <span class="context-length-text" id="contextLengthText">0 / 8000</span>
+                        <div class="context-length-warn" id="contextLengthWarn" style="display: none;">建议新建对话框</div>
+                    </div>
+                </div>
             </div>
 
             <div class="chat-messages-wrap">
@@ -123,6 +133,8 @@
                         <i class="fas fa-stop"></i>
                     </button>
                 </div>
+                <div class="chat-input-body">
+                <div class="chat-input-main">
                 <div class="input-wrapper">
                     <!-- Image Preview -->
                     <div class="image-preview-container" id="imagePreviewContainer">
@@ -154,6 +166,9 @@
                 </div>
                 <div class="input-info">
                     内容由 AI 生成，请注意甄别。涉及个人隐私信息请谨慎。
+                </div>
+                </div>
+                <aside class="chat-mascot-rail" id="chatMascotRail" aria-hidden="true"></aside>
                 </div>
             </div>
         </div>
@@ -269,7 +284,8 @@
                     <span>加载配置中...</span>
                 </div>
                 <!-- Sidebar Tabs -->
-                <div class="settings-sidebar">
+                <div class="settings-sidebar" id="settingsSidebar">
+                    <div class="settings-tab-slider" id="settingsTabSlider" aria-hidden="true"></div>
                     <button class="settings-tab-btn active" data-tab="api">
                         <i class="fas fa-key"></i> API 配置
                     </button>
@@ -278,6 +294,12 @@
                     </button>
                     <button class="settings-tab-btn" data-tab="tools">
                         <i class="fas fa-tools"></i> 工具与爬虫
+                    </button>
+                    <button class="settings-tab-btn" data-tab="skills">
+                        <i class="fas fa-layer-group"></i> Skill
+                    </button>
+                    <button class="settings-tab-btn" data-tab="feishu">
+                        <i class="fas fa-comments"></i> 飞书
                     </button>
                 </div>
 
@@ -353,6 +375,7 @@
                                         <input type="text" name="simple_base_url" id="simpleBaseUrl" placeholder="">
                                     </div>
                                 </div>
+
                             </div>
 
                             <div class="presets-management">
@@ -382,23 +405,15 @@
                                     <label>向量库持久化目录</label>
                                     <input type="text" name="CHROMA_PERSIST_DIR" placeholder="data/chroma">
                                 </div>
-                                <div class="form-group form-group-checkbox">
-                                    <label>
-                                        <input type="checkbox" name="ENABLE_RERANKER" checked>
-                                        启用 Reranker 精排 (推荐开启)
-                                    </label>
+                                <div class="form-group">
+                                    <label>向量库召回条数</label>
+                                    <input type="number" name="RECALL_TOP_K" min="3" max="100" placeholder="12">
+                                    <p class="form-hint" style="margin-top:4px;">从向量库/Chroma 取回的候选片段数，亦为 BM25 重排的候选池。越大越不易漏召回，但 embedding 与重排略慢。</p>
                                 </div>
                                 <div class="form-group">
-                                    <label>Reranker 模型路径/名称</label>
-                                    <input type="text" name="RERANKER_MODEL" placeholder="BAAI/bge-reranker-v2-m3">
-                                </div>
-                                <div class="form-group">
-                                    <label>Reranker 保留条数 (Top-N)</label>
-                                    <input type="number" name="RERANK_TOP_N" min="1" max="20" placeholder="5">
-                                </div>
-                                <div class="form-group">
-                                    <label>初筛召回数量 (Recall Top-K)</label>
-                                    <input type="number" name="RECALL_TOP_K" min="5" max="100" placeholder="25">
+                                    <label>BM25 重排后返回条数</label>
+                                    <input type="number" name="KNOWLEDGE_TOP_K" min="1" max="20" placeholder="3">
+                                    <p class="form-hint" style="margin-top:4px;">在「向量召回」候选内做完 BM25 重排后，取前几条注入对话。应不大于或略小于召回条数；调大则上下文更长、更耗 token。</p>
                                 </div>
                             </div>
                         </div>
@@ -421,6 +436,48 @@
                                     <input type="text" name="ALLOWED_CMD_DIRS" placeholder="data, static/temp_docs, ...">
                                     <p class="form-hint" style="margin-top:4px;">限制 Agent 只能在这些目录下执行文件操作，增强安全性。</p>
                                 </div>
+                            </div>
+                        </div>
+
+                        <!-- Skill 版块：开关控制是否注册给 Master，参数来自各 Skill 目录 config.jsonl + 用户覆盖 -->
+                        <div id="tab-skills" class="settings-tab-pane">
+                            <div class="settings-section settings-section-skills">
+                                <h3><i class="fas fa-layer-group"></i> Skill 插件</h3>
+                                <p class="form-hint">关闭开关后该 Skill 不会出现在主模型的工具列表中。展开「参数配置」可编辑该 Skill 在 <code>config.jsonl</code> 中定义的项（保存后立即生效于下一轮对话）。</p>
+                                <div id="skillSettingsList" class="skill-settings-list"></div>
+                            </div>
+                        </div>
+
+                        <!-- 5. Feishu Tab (standalone like API / RAG / Tools) -->
+                        <div id="tab-feishu" class="settings-tab-pane">
+                            <div class="settings-section">
+                                <h3><i class="fas fa-comments"></i> 飞书 (Feishu / Lark)</h3>
+                                <p class="form-hint">飞书机器人长连接：接收 IM 消息并转发至本助手，回复回传飞书。启用后将自动在后台运行 bot，需在飞书开放平台创建应用并开通消息权限。</p>
+                                <div class="form-group">
+                                    <label class="feishu-toggle-label">启用飞书机器人</label>
+                                    <div class="feishu-toggle-wrap" id="feishuToggleWrap" role="switch" aria-checked="false" tabindex="0">
+                                        <input type="checkbox" name="feishu_enabled" id="feishuEnabled" value="1" class="feishu-toggle-input" aria-hidden="true">
+                                        <span class="feishu-toggle-track">
+                                            <span class="feishu-toggle-knob"></span>
+                                        </span>
+                                    </div>
+                                    <p class="form-hint" style="margin-top:4px;">开启后自动运行飞书 bot，接收并回复飞书消息。</p>
+                                </div>
+                                <div class="form-group">
+                                    <label>App ID</label>
+                                    <input type="text" name="feishu_app_id" id="feishuAppId" placeholder="飞书应用 App ID">
+                                </div>
+                                <div class="form-group">
+                                    <label>App Secret</label>
+                                    <input type="password" name="feishu_app_secret" id="feishuAppSecret" placeholder="留空不修改">
+                                </div>
+                                <div class="form-group">
+                                    <label>Agent 对话接口地址</label>
+                                    <input type="text" name="feishu_agent_chat_url" id="feishuAgentChatUrl" placeholder="http://127.0.0.1:8000/api/chat">
+                                </div>
+                                <button type="button" class="save-btn" id="saveFeishuConfigBtn">
+                                    <i class="fas fa-save"></i> 保存飞书配置
+                                </button>
                             </div>
                         </div>
 
@@ -453,6 +510,10 @@
         </div>
     </div>
 
+    <!-- Live2D：Cubism Core → Pixi bundle（web/mascot npm run build）→ 看板娘逻辑 -->
+    <script src="/static/mascot/cubism_core/live2dcubismcore.min.js"></script>
+    <script src="/static/mascot/bundle/mascot_live2d.bundle.js"></script>
+    <script src="/static/mascot/mascot_live2d.js"></script>
     <script src="/static/script.js"></script>
 </body>
 </html>

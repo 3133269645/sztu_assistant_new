@@ -5,6 +5,7 @@
 import sys
 import os
 import logging
+import subprocess
 import uvicorn
 from fastapi import FastAPI, Request, UploadFile, File, Form
 from fastapi.staticfiles import StaticFiles
@@ -21,10 +22,18 @@ from urllib.parse import unquote, quote
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from Run import run_master_agent, write_to_knowledge_base
+from web_session.topics import (
+    append_assistant_for_topic,
+    append_user_for_topic,
+    delete_topic_store,
+    resolve_web_session_topic_id,
+    topic_openai_history,
+)
 from profile.profile_manager import load_profile, save_profile
 from Tool.audio_utils import transcribe_audio
 from Config.config import get_export_config, save_overrides, load_overrides
-from Config.api_key_config import get_api_key_config, save_api_key_config, add_preset_from_request
+from Config.api_key_config import get_api_key_config, save_api_key_config, save_feishu_config, get_feishu_config, add_preset_from_request
+from feishu.chat_manager import delete_feishu_thread_for_web_session_id
 
 # 日志：使用项目统一日志模块，便于查错与按文件/控制台输出
 try:
@@ -50,6 +59,16 @@ templates = Jinja2Templates(directory=TEMPLATES_DIR)
 SESSIONS_FILE = os.path.join(BASE_DIR, "sessions.json")
 sessions = {}
 
+
+def _is_feishu_session_id(session_id: str) -> bool:
+    """飞书子会话：session_id 形如 feishu_{chat_id}_{thread_id}。"""
+    return bool(session_id and str(session_id).startswith("feishu_"))
+
+
+# 飞书 bot 子进程：启用时由服务端启动，关闭时终止
+_feishu_process: Optional[subprocess.Popen] = None
+_PROJECT_ROOT = os.path.dirname(BASE_DIR)
+
 def load_sessions():
     """从 sessions.json 加载会话列表到内存。"""
     global sessions
@@ -74,14 +93,18 @@ def update_session(session_id: str, content: str, role: str):
     timestamp = int(time.time())
     if session_id not in sessions:
         title = content[:15] + ("..." if len(content) > 15 else "")
+        src = "feishu" if _is_feishu_session_id(session_id) else "web"
         sessions[session_id] = {
             "id": session_id,
             "title": title,
             "created_at": timestamp,
             "updated_at": timestamp,
-            "messages": []
+            "messages": [],
+            "source": src,
         }
-    
+    elif "source" not in sessions[session_id]:
+        sessions[session_id]["source"] = "feishu" if _is_feishu_session_id(session_id) else "web"
+
     sessions[session_id]["updated_at"] = timestamp
     sessions[session_id]["messages"].append({
         "role": role,
@@ -92,6 +115,45 @@ def update_session(session_id: str, content: str, role: str):
 
 
 load_sessions()
+
+
+def _start_feishu_bot() -> bool:
+    """若配置为启用且 App ID/Secret 已填，则启动飞书 bot 子进程；返回是否已启动。"""
+    global _feishu_process
+    if _feishu_process is not None and _feishu_process.poll() is None:
+        return True
+    cfg = get_feishu_config()
+    if not cfg.get("enabled") or not (cfg.get("app_id") and cfg.get("app_secret")):
+        return False
+    try:
+        _feishu_process = subprocess.Popen(
+            [sys.executable, "-m", "feishu.chat"],
+            cwd=_PROJECT_ROOT,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        logger.info("飞书 bot 已启动 (PID=%s)", _feishu_process.pid)
+        return True
+    except Exception as e:
+        logger.exception("启动飞书 bot 失败: %s", e)
+        return False
+
+
+def _stop_feishu_bot() -> None:
+    """终止飞书 bot 子进程。"""
+    global _feishu_process
+    if _feishu_process is None:
+        return
+    try:
+        _feishu_process.terminate()
+        _feishu_process.wait(timeout=5)
+    except Exception:
+        try:
+            _feishu_process.kill()
+        except Exception:
+            pass
+    _feishu_process = None
+    logger.info("飞书 bot 已停止")
 
 
 class ChatMessage(BaseModel):
@@ -112,6 +174,14 @@ class ProfileModel(BaseModel):
     major: str
     student_id: str
     password: str
+
+
+@app.on_event("startup")
+def _on_startup():
+    """Web 服务启动时，若飞书已启用则自动启动 bot。"""
+    if get_feishu_config().get("enabled"):
+        _start_feishu_bot()
+
 
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon():
@@ -159,8 +229,105 @@ async def update_config(request: Request):
 
 @app.get("/api/api_key_config")
 async def get_api_key_config_route():
-    """返回 API 配置（main/fast/simple/presets），api_key 脱敏；needs_config 表示是否未完成配置。"""
+    """返回 API 配置（main/fast/simple/presets/feishu），api_key 脱敏；needs_config 表示是否未完成配置。"""
     return get_api_key_config(masked=True)
+
+
+@app.get("/api/feishu_config")
+async def get_feishu_config_route():
+    """返回飞书配置（独立版块），app_secret 脱敏。"""
+    full = get_api_key_config(masked=True)
+    return {"feishu": full.get("feishu", {})}
+
+
+@app.post("/api/feishu_config")
+async def post_feishu_config_route(request: Request):
+    """保存飞书配置；启用时自动启动 bot，关闭时停止 bot。"""
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": "Invalid JSON"})
+    enabled = body.get("enabled", False)
+    save_feishu_config({
+        "enabled": enabled,
+        "app_id": body.get("app_id", ""),
+        "app_secret": body.get("app_secret", ""),
+        "agent_chat_url": body.get("agent_chat_url", ""),
+    })
+    bot_started = False
+    bot_stopped = False
+    if enabled:
+        bot_started = _start_feishu_bot()
+    else:
+        _stop_feishu_bot()
+        bot_stopped = True
+    full = get_api_key_config(masked=True)
+    return {
+        "feishu": full.get("feishu", {}),
+        "bot_started": bot_started,
+        "bot_stopped": bot_stopped,
+    }
+
+
+@app.get("/api/skills")
+async def api_list_skills():
+    """列出磁盘上的全部 Skill 及网页端开关、用户参数、config.jsonl 模板。"""
+    from pathlib import Path
+
+    from skill.registry import discover, read_folder_config_jsonl
+    from skill.settings_store import load_skill_settings
+
+    entry_tools, skills_map, _ = discover()
+    state = load_skill_settings().get("skills", {})
+    items = []
+    for t in entry_tools:
+        sid = (t.get("function") or {}).get("name", "")
+        if not sid:
+            continue
+        conf = skills_map.get(sid) or {}
+        folder = Path(conf.get("folder_path", ""))
+        tmpl = read_folder_config_jsonl(folder) if folder.is_dir() else {}
+        st = state.get(sid, {})
+        if not isinstance(st, dict):
+            st = {}
+        uc = st.get("user_config") if isinstance(st.get("user_config"), dict) else {}
+        items.append(
+            {
+                "id": sid,
+                "folder": conf.get("display_name", sid),
+                "description": (t.get("function") or {}).get("description", ""),
+                "enabled": st.get("enabled", True),
+                "config_template": tmpl,
+                "user_config": dict(uc or {}),
+            }
+        )
+    return {"skills": items}
+
+
+@app.post("/api/skills")
+async def api_save_skill(request: Request):
+    """保存单个 Skill 的启用状态与用户配置（写入 web/data/skill_settings.json）。"""
+    from skill.registry import discover
+    from skill.settings_store import update_skill_entry
+
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": "Invalid JSON"})
+    sid = (body.get("skill_id") or "").strip()
+    if not sid:
+        return JSONResponse(status_code=400, content={"error": "缺少 skill_id"})
+    entry_tools, _, _ = discover()
+    valid = {(t.get("function") or {}).get("name") for t in entry_tools}
+    if sid not in valid:
+        return JSONResponse(status_code=400, content={"error": "未知 Skill"})
+    enabled = bool(body.get("enabled", True))
+    uc = body.get("user_config")
+    if uc is not None and not isinstance(uc, dict):
+        return JSONResponse(status_code=400, content={"error": "user_config 须为 JSON 对象"})
+    user_config = dict(uc or {})
+    update_skill_entry(sid, enabled, user_config)
+    return {"status": "success", "skill_id": sid, "enabled": enabled, "user_config": user_config}
 
 
 @app.post("/api/api_key_config")
@@ -235,13 +402,17 @@ async def upload_avatar(file: UploadFile = File(...), avatar_type: str = Form("u
 
 @app.get("/api/sessions")
 async def get_sessions():
-    # 按 updated_at 降序返回会话列表
+    # 按 updated_at 降序返回会话列表；source 供侧栏分为网页 / 飞书两组
     session_list = []
     for sid, data in sessions.items():
+        src = data.get("source")
+        if not src:
+            src = "feishu" if _is_feishu_session_id(str(sid)) else "web"
         session_list.append({
             "id": sid,
             "title": data.get("title", "New Chat"),
-            "updated_at": data.get("updated_at", 0)
+            "updated_at": data.get("updated_at", 0),
+            "source": src,
         })
     return sorted(session_list, key=lambda x: x["updated_at"], reverse=True)
 
@@ -275,6 +446,10 @@ async def save_last_message_extras(session_id: str, body: LastMessageExtras):
 async def clear_all_sessions():
     """清空全部历史对话。"""
     global sessions
+    for sid in list(sessions.keys()):
+        delete_topic_store(sid)
+        if _is_feishu_session_id(str(sid)):
+            delete_feishu_thread_for_web_session_id(str(sid))
     sessions = {}
     save_sessions()
     return {"status": "success"}
@@ -283,6 +458,9 @@ async def clear_all_sessions():
 async def delete_session(session_id: str):
     if session_id in sessions:
         del sessions[session_id]
+        delete_topic_store(session_id)
+        if _is_feishu_session_id(session_id):
+            delete_feishu_thread_for_web_session_id(session_id)
         save_sessions()
         return {"status": "success"}
     return JSONResponse(status_code=404, content={"error": "Session not found"})
@@ -290,15 +468,49 @@ async def delete_session(session_id: str):
 @app.post("/api/chat")
 async def chat_stream_endpoint(req: ChatRequest):
     """流式聊天：后台线程跑主 Agent，通过 SSE 推送意图/技能/工具等事件及最终回复。"""
-    event_queue = queue.Queue()
+    is_feishu = _is_feishu_session_id(req.session_id or "")
+    # 飞书：run_master_agent 仅用请求体 history（飞书本地 thread 检索），不以 sessions 合并
+    agent_history: List[Dict[str, Any]] = list(req.history or [])
+    web_topic_id: Optional[str] = None
+    is_plan_resume = False
+
     plan_pending_ask = None
     if req.session_id and req.plan_user_reply is not None:
         if req.session_id in sessions:
             plan_pending_ask = sessions[req.session_id].pop("plan_pending_ask", None)
             if plan_pending_ask is not None:
+                is_plan_resume = True
                 save_sessions()
+
+    sid = (req.session_id or "").strip()
+    if not is_feishu and sid:
+        if is_plan_resume and plan_pending_ask:
+            web_topic_id = (
+                plan_pending_ask.get("web_topic_id")
+                or (sessions.get(sid) or {}).get("current_topic_id")
+                or "1"
+            )
+            agent_history = topic_openai_history(sid, web_topic_id)
+        elif not is_plan_resume:
+            web_topic_id, _ = resolve_web_session_topic_id(req.message, sid)
+            agent_history = topic_openai_history(sid, web_topic_id)
+
+    if is_feishu:
+        logger.debug("飞书 /api/chat：使用请求体 history 条数=%s（非 sessions 合并）", len(agent_history))
+    elif sid:
+        logger.debug(
+            "Web /api/chat：话题 topic_id=%s，注入 Master 的 history 条数=%s",
+            web_topic_id,
+            len(agent_history),
+        )
+
+    event_queue = queue.Queue()
     if req.session_id and plan_pending_ask is None:
         update_session(req.session_id, req.message, "user")
+
+    if not is_feishu and sid and web_topic_id is not None and sid in sessions:
+        sessions[sid]["current_topic_id"] = web_topic_id
+        save_sessions()
 
     def on_event(event_type, *args):
         """将主 Agent 回调事件放入队列，供 SSE 流发送。"""
@@ -319,10 +531,24 @@ async def chat_stream_endpoint(req: ChatRequest):
             except:
                 clean_args.append(str(a))
         
+        if (
+            event_type == "plan_ask_user"
+            and web_topic_id is not None
+            and len(clean_args) >= 2
+            and isinstance(clean_args[1], dict)
+        ):
+            clean_args[1]["web_topic_id"] = web_topic_id
         event_queue.put({"type": event_type, "args": clean_args})
         if event_type == "plan_ask_user" and req.session_id and len(clean_args) >= 2:
             if req.session_id not in sessions:
-                sessions[req.session_id] = {"id": req.session_id, "title": "", "messages": [], "created_at": 0, "updated_at": 0}
+                sessions[req.session_id] = {
+                    "id": req.session_id,
+                    "title": "",
+                    "messages": [],
+                    "created_at": 0,
+                    "updated_at": 0,
+                    "source": "feishu" if is_feishu else "web",
+                }
             sessions[req.session_id]["plan_pending_ask"] = clean_args[1]
             sessions[req.session_id]["updated_at"] = int(time.time())
             save_sessions()
@@ -343,7 +569,7 @@ async def chat_stream_endpoint(req: ChatRequest):
         try:
             response_text = run_master_agent(
                 user_input=req.message,
-                history=req.history,
+                history=agent_history,
                 max_iterations=10,
                 on_event=on_event,
                 on_plan_state_update=on_plan_state_update,
@@ -352,6 +578,16 @@ async def chat_stream_endpoint(req: ChatRequest):
                 plan_user_reply=req.plan_user_reply if plan_pending_ask else None,
                 plan_pending_ask=plan_pending_ask,
             )
+
+            rsid = (req.session_id or "").strip()
+            if not is_feishu and rsid and web_topic_id is not None:
+                if is_plan_resume:
+                    if (response_text or "").strip():
+                        append_assistant_for_topic(rsid, web_topic_id, response_text)
+                else:
+                    append_user_for_topic(rsid, web_topic_id, req.message)
+                    if (response_text or "").strip():
+                        append_assistant_for_topic(rsid, web_topic_id, response_text)
 
             # 将会话更新为助手回复内容（续传时也更新为最终回复或占位提示）
             if req.session_id:
@@ -412,31 +648,51 @@ async def upload_file(file: UploadFile = File(...)):
     except Exception as e:
         return JSONResponse(status_code=500, content={"error": str(e)})
 
-# 文件操作根目录：server 跑在哪个目录，就以该目录为根，所有下载/文件只能在此目录下
+# 文件操作根目录：web/ 为 APP_ROOT；Agent 生成的文件可能在项目根下 static/temp_docs，故也允许从 PROJECT_ROOT 解析
 APP_ROOT = BASE_DIR
+PROJECT_ROOT = os.path.normpath(os.path.dirname(BASE_DIR))
+
+def _resolve_download_path(file_path: str):
+    """解析下载路径：先查 web/，再查项目根下的 static/temp_docs、static/temp_images。返回绝对路径或 None。"""
+    file_path = unquote(file_path.strip()).replace("\\", "/").lstrip("/")
+    if ".." in file_path:
+        return None
+    # 若带 web/ 前缀则视为相对 web 目录
+    if file_path.lower().startswith("web/"):
+        file_path = file_path[4:].lstrip("/")
+    web_root = os.path.normpath(APP_ROOT)
+    proj_root = os.path.normpath(PROJECT_ROOT)
+    # 1) 相对 web/ 的路径（含 static/temp_docs 等）
+    if "/" in file_path:
+        abs_path = os.path.normpath(os.path.join(web_root, file_path))
+        if abs_path.startswith(web_root) and os.path.isfile(abs_path):
+            return abs_path
+        # 2) 相对项目根的路径（Agent 写入的 static/temp_docs/xxx 等）
+        if file_path.startswith("static/temp_docs/") or file_path.startswith("static/temp_images/"):
+            abs_path = os.path.normpath(os.path.join(proj_root, file_path))
+            if abs_path.startswith(proj_root) and os.path.isfile(abs_path):
+                return abs_path
+        if file_path.startswith("captured_content/"):
+            abs_path = os.path.normpath(os.path.join(proj_root, file_path))
+            if abs_path.startswith(proj_root) and os.path.isfile(abs_path):
+                return abs_path
+        return None
+    # 仅文件名：在 web/ 和项目根下 temp_docs、temp_images 中查找
+    for root in (web_root, proj_root):
+        for sub in ("static/temp_docs", "static/temp_images"):
+            p = os.path.normpath(os.path.join(root, sub, file_path))
+            if os.path.isfile(p) and (p.startswith(web_root) or p.startswith(proj_root)):
+                return p
+    return None
 
 @app.get("/api/download")
 async def download_file(file_path: str):
-    """下载文件。file_path 为相对 APP_ROOT（即 web/）的路径或仅文件名，仅允许在 web/ 下。"""
+    """下载文件。file_path 可为相对 web/ 的路径，或相对项目根的 static/temp_docs、static/temp_images 路径。"""
     if not file_path or not file_path.strip():
         return JSONResponse(status_code=400, content={"error": "file_path 为空"})
-    file_path = unquote(file_path.strip()).replace("\\", "/").lstrip("/")
-    if ".." in file_path:
-        return JSONResponse(status_code=403, content={"error": "禁止访问根目录外"})
-    root = os.path.normpath(APP_ROOT)
-    if "/" in file_path:
-        abs_path = os.path.normpath(os.path.join(root, file_path))
-    else:
-        abs_path = None
-        for sub in ("static/temp_docs", "static/temp_images"):
-            p = os.path.normpath(os.path.join(root, sub, file_path))
-            if os.path.isfile(p) and p.startswith(root):
-                abs_path = p
-                break
-        if abs_path is None:
-            abs_path = os.path.normpath(os.path.join(root, "static/temp_docs", file_path))
-    if not abs_path.startswith(root) or not os.path.isfile(abs_path):
-        return JSONResponse(status_code=404, content={"error": "文件不存在"})
+    abs_path = _resolve_download_path(file_path)
+    if not abs_path:
+        return JSONResponse(status_code=404, content={"error": "文件不存在或路径无效"})
     filename = os.path.basename(abs_path)
     disposition = f"attachment; filename*=UTF-8''{quote(filename, safe='')}" if any(ord(c) > 127 for c in filename) else f'attachment; filename="{filename}"'
     return FileResponse(abs_path, media_type="application/octet-stream", headers={"Content-Disposition": disposition})

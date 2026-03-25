@@ -13,6 +13,8 @@ from . import plan_generate_prompt, replan_prompt
 from .tool_description import plan_constructor_tools
 from .ask_user import need_user_input_sentinel, execute_ask_user
 
+from skill.active import get_master_skill_bundle
+
 
 # ---------- 常量 ----------
 MAX_PLAN_STEPS = 20
@@ -112,6 +114,7 @@ class PlanRunnerDeps:
     master_prompt: Any               # .format(...) 的 prompt 模板
     format_history: Callable         # (history) -> str
     logger: Any
+    public_base_url: str = "http://127.0.0.1:8000"  # 与 Web 同源，用于提示模型输出完整下载 URL
 
 
 def generate_plan(
@@ -326,7 +329,7 @@ def _plan_final_summary(plan: Dict[str, Any], user_input: str, deps: PlanRunnerD
         summary_parts.append(f"  结果: {s.get('result','')}\n")
     summary_text = "\n".join(summary_parts)
     msg = [
-        {"role": "system", "content": "你是深圳技术大学智能学生助手「浪子」。请根据以下计划执行结果，为用户生成一段完整、友好、可直接展示的总结回复。末尾标明【信息来源：计划执行结果】。不要输出 markdown 代码块。若执行结果中有生成的文件或文档，正文中不要写具体磁盘路径或完整地址；请在回复最下方单独增加「附件」小节，列出本回复中生成的所有文件，每行一个可点击的下载链接（如 [文件名](相对路径)），统一放在最下面，方便用户阅读和点击。"},
+        {"role": "system", "content": f"你是深圳技术大学智能学生助手「浪子」。请根据以下计划执行结果，为用户生成一段完整、友好、可直接展示的总结回复。不要在回复中出现「【信息来源：…」等任何形式的来源标注。不要输出 markdown 代码块。凡涉及用户可下载的文件，必须用 `<file>完整URL</file>` 包裹，格式：{deps.public_base_url}/api/download?file_path= 加上 URL 编码后的、从项目根起的完整相对路径（勿只写文件名）；不要写磁盘绝对路径。多个文件可在文末「附件」逐行一个 `<file>完整URL</file>`。"},
         {"role": "user", "content": f"用户问题：{user_input}\n\n计划执行结果：\n{summary_text}\n\n请生成最终回复："},
     ]
     resp = deps.api_simple(msg)
@@ -420,7 +423,7 @@ def run_plan_mode(
                 f"整体目标：{plan.get('goal', '')}\n"
                 f"当前步骤（第 {step_index + 1} 步）：{step.get('description', '')}\n"
                 f"已完成步骤及结果（后续步骤可直接使用其中的路径、链接、数据等，勿重复执行）：\n{completed_summary}\n\n"
-                f"请使用你可用的工具和子 Agent 完成本步。若执行本步必须用户补充信息（如文件名、偏好、确认等），请调用 ask_user(question) 向用户询问，获回复后继续完成本步。完成后回复本步的**完整执行结果**：必须包含后续步骤可能依赖的关键信息（如完整文件路径、URL、关键数据、生成的文件名与路径等），不要只写概括句（例如不要只写「找到文件《xx》」，应写明「找到文件《xx》，路径：web/static/temp_docs/xx.docx」），以便下一步能直接沿用、避免重复查找或重复操作。"
+                f"请使用你可用的工具和子 Agent 完成本步。若执行本步必须用户补充信息（如文件名、偏好、确认等），请调用 ask_user(question) 向用户询问，获回复后继续完成本步。完成后回复本步的**完整执行结果**：必须包含后续步骤可能依赖的关键信息（如文件完整下载 URL、关键数据等），不要只写概括句。凡涉及用户可下载的文件，必须用 `<file>完整URL</file>` 包裹，整段 URL 须含协议与主机；格式示例：<file>{deps.public_base_url}/api/download?file_path=web%2Fstatic%2Ftemp_docs%2Fxx.docx</file>（file_path 为从项目根起的相对路径且须 URL 编码，勿只写文件名）。"
             )
             step_message = [
                 {"role": "system", "content": deps.master_prompt.format(
@@ -430,7 +433,9 @@ def run_plan_mode(
                     current_time=current_time_str,
                     user_profile=user_profile_text,
                     sub_agents_info=sub_agents_info,
+                    skills_info=get_master_skill_bundle()[2],
                     allowed_workspace_dirs=allowed_workspace_dirs,
+                    public_base_url=deps.public_base_url,
                 )},
                 {"role": "user", "content": step_instruction},
             ]

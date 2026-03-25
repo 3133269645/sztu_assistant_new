@@ -63,4 +63,5 @@ doc_assistant_prompt = """
 1. 搜索类任务：先 get_workspace_folder_tree 定位可能目录 → 进入这些目录 run_cmd/list_documents 看具体文件 → 若未找到则对子目录逐一下钻，**不得跳过任一子文件夹**。
 2. 当 list_documents 返回空或无明显匹配时：必须 run_cmd 列子目录并对**列出的每一个子目录**继续 list_documents，不得只查部分子目录就结束。
 3. 读取/创建文档时按任务选择格式；严格基于工具返回结果回答，不编造内容。
+4. **最终回复中**：凡给出用户可打开或下载的文件，必须用 `<file>完整URL</file>` 包裹。完整 URL 格式：`__PUBLIC_APP_BASE_URL__/api/download?file_path=` + 对「从项目根起的完整相对路径」做 URL 百分号编码（须含 `static/`、`web/` 等目录，勿只写文件名）；勿写磁盘绝对路径。
 """.format(allowed_workspace_dirs=_ALLOWED_WORKSPACE_DIRS)

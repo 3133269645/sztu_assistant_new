@@ -1,2 +1,4 @@
 .env
 Logs/
+web/mascot/node_modules/
+web/mascot/.npm-cache/

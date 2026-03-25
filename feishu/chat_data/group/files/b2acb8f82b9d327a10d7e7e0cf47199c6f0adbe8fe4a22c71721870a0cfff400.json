@@ -1,0 +1,36 @@
+{
+  "chat_id": "oc_152562486c13615d723e3800b6cbcf2c",
+  "version": 2,
+  "next_thread_id": 1,
+  "threads": {
+    "1": {
+      "history": [
+        {
+          "ts": "2026-03-23T14:49:57.114866Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\web\\static\\temp_images\\feishu_ext_17be9855c4573e098ce7f441.png",
+          "file_key": "img_v3_02102_2c2ea812-1046-4ae1-9694-7a94e54444dg",
+          "resource_type": "assistant_image",
+          "reply_to_message_id": "om_x100b532161de04a8b29cdf5b406e1d5"
+        },
+        {
+          "ts": "2026-03-23T14:49:58.527988Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\web\\static\\temp_images\\1772624499_企业微信截图_1768545089475.png",
+          "file_key": "img_v3_02102_cde1cf9f-7172-4e56-8d5f-30829522c2ag",
+          "resource_type": "assistant_image",
+          "reply_to_message_id": "om_x100b532161de04a8b29cdf5b406e1d5"
+        },
+        {
+          "ts": "2026-03-23T14:50:00.145259Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\web\\static\\temp_images\\1772625103_屏幕截图_8-12-2025_114235_test-api-aiwealth.akulaku.com.jpeg",
+          "file_key": "img_v3_02102_187bff66-05bc-46af-8930-bd19a8a2ccbg",
+          "resource_type": "assistant_image",
+          "reply_to_message_id": "om_x100b532161de04a8b29cdf5b406e1d5"
+        }
+      ]
+    }
+  },
+  "thread_meta": {}
+}

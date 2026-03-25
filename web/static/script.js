@@ -6,27 +6,473 @@ if (typeof marked !== 'undefined') {
     marked.setOptions({ gfm: true, breaks: true });
 }
 
+/** 当前页同源根 URL，用于补全下载链接（避免相对路径在部分环境下无法点击）。 */
+function getPageOrigin() {
+    if (typeof window === 'undefined' || !window.location) {
+        return '';
+    }
+    if (window.location.protocol === 'file:') {
+        return '';
+    }
+    return window.location.origin || '';
+}
+
+/**
+ * mermaid.ink 要求 /img/、/svg/ 后为 URL-safe Base64；模型常输出含 + / 的标准 Base64，会 404。
+ * 与 feishu/reply_assets._normalize_mermaid_ink_url 行为一致。
+ */
+function normalizeMermaidInkUrlString(raw) {
+    if (raw == null || typeof raw !== 'string') return raw || '';
+    var s = raw.trim();
+    try {
+        var u = new URL(s);
+        if (u.hostname.toLowerCase() !== 'mermaid.ink') return s;
+        var path = (u.pathname || '').replace(/\\/g, '/');
+        try {
+            path = decodeURIComponent(path);
+        } catch (e1) {
+            path = (u.pathname || '').replace(/\\/g, '/');
+        }
+        var prefs = ['/img/', '/svg/'];
+        for (var pi = 0; pi < prefs.length; pi++) {
+            var pref = prefs[pi];
+            if (path.indexOf(pref) !== 0) continue;
+            var rest = path.slice(pref.length).replace(/^\//, '');
+            var parts = rest.split('/').filter(function (p) {
+                return p.length > 0;
+            });
+            if (!parts.length) return s;
+            var segment = parts.join('/');
+            if (segment.toLowerCase().indexOf('pako:') === 0) return s;
+            var fixed = segment.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            u.pathname = pref + fixed;
+            return u.toString();
+        }
+        return s;
+    } catch (e) {
+        return s;
+    }
+}
+
+/**
+ * 长 mermaid.ink 常被排版成多行；原先按「非空白截断」只能拿到半截 URL。此处把 /img/、/svg/ 后的 payload 跨行拼成一条。
+ */
+function joinWrappedMermaidInkUrls(text) {
+    if (text == null || typeof text !== 'string' || text.length === 0) {
+        return text || '';
+    }
+    var marker = 'https://mermaid.ink/';
+    var out = [];
+    var pos = 0;
+    while (pos < text.length) {
+        var idx = text.indexOf(marker, pos);
+        if (idx < 0) {
+            out.push(text.slice(pos));
+            break;
+        }
+        out.push(text.slice(pos, idx));
+        var rest = text.slice(idx);
+        var head = /^https:\/\/mermaid\.ink\/(img|svg)\//i.exec(rest);
+        if (!head) {
+            out.push(text.slice(idx, idx + marker.length));
+            pos = idx + marker.length;
+            continue;
+        }
+        var cur = head[0].length;
+        while (cur < rest.length) {
+            var ch = rest.charAt(cur);
+            if (/[A-Za-z0-9+/=\-_.%?:&]/.test(ch)) {
+                cur++;
+                continue;
+            }
+            if (/\s/.test(ch)) {
+                var k = cur;
+                while (k < rest.length && /\s/.test(rest.charAt(k))) {
+                    k++;
+                }
+                if (k < rest.length && /[A-Za-z0-9+/=\-_.%?:&]/.test(rest.charAt(k))) {
+                    cur = k;
+                    continue;
+                }
+            }
+            break;
+        }
+        out.push(rest.slice(0, cur).replace(/\s+/g, ''));
+        pos = idx + cur;
+    }
+    return out.join('');
+}
+
+/** 正文里出现的 mermaid.ink 链接一律规范化后再交给 Markdown 解析（含 ![](...) 与裸链）。 */
+function normalizeMermaidInkUrlsInText(text) {
+    if (text == null || typeof text !== 'string') return text || '';
+    return text.replace(/https:\/\/mermaid\.ink\/(?:img|svg)\/[^\s\)\]'"<>]+/gi, function (m) {
+        return normalizeMermaidInkUrlString(m);
+    });
+}
+
+/** 助手约定 <file>路径或URL</file>：仅影响展示用 Markdown，会话里仍保存带标签原文便于下游解析。 */
+function preprocessFileTagsForMarkdown(text) {
+    if (text == null || typeof text !== 'string') {
+        return text || '';
+    }
+    text = joinWrappedMermaidInkUrls(text);
+    text = normalizeMermaidInkUrlsInText(text);
+    var origin = getPageOrigin();
+    return text.replace(/<file>\s*([\s\S]*?)\s*<\/file>/gi, function (_, inner) {
+        var path = (inner || '').trim();
+        if (!path) {
+            return '';
+        }
+        if (/^https?:\/\//i.test(path)) {
+            var name = path.split('/').pop().split('?')[0] || '链接';
+            return '[' + name + '](' + path + ')';
+        }
+        if (path.indexOf('/api/download') === 0) {
+            var disp = '下载';
+            try {
+                var qi = path.indexOf('?');
+                if (qi >= 0) {
+                    var fp = new URLSearchParams(path.slice(qi + 1)).get('file_path') || '';
+                    if (fp) {
+                        disp = fp.split('/').pop() || fp;
+                    }
+                }
+            } catch (e) { /* ignore */ }
+            var hrefRel = path;
+            var href = origin ? (origin + hrefRel) : hrefRel;
+            return '[' + disp + '](' + href + ')';
+        }
+        var disp = path.split('/').pop() || path;
+        var hrefRel = '/api/download?file_path=' + encodeURIComponent(path);
+        var href = origin ? (origin + hrefRel) : hrefRel;
+        return '[' + disp + '](' + href + ')';
+    });
+}
+
 /** 助手回复中的文件链接统一走 /api/download。模型若输出 [script.py](script.py) 会变成同源 /script.py，此处改为 /api/download?file_path= 由 server 在 web/ 下解析。 */
 function postProcessFileLinks(html) {
-    var extList = 'txt|csv|docx|md|json|py';
+    var origin = getPageOrigin();
+    var extList =
+        'txt|csv|docx|doc|md|json|py|pdf|png|jpg|jpeg|gif|webp|svg|bmp|ico|mp4|webm|ogg|mov|m4v|ogv|xls|xlsx|ppt|pptx|zip|rar|7z';
     // 裸文件名链接：href="script.py" 或 href='xxx.docx'（无 /） -> 改为下载接口
     html = html.replace(
         new RegExp('<a\\s+([^>]*?)href=["\']([^/"\']+\\.(' + extList + '))["\']([^>]*)>', 'gi'),
         function (_, before, filename, ext) {
-            return '<a ' + before + 'href="/api/download?file_path=' + encodeURIComponent(filename) + '" target="_blank" download' + '>';
+            var rel = '/api/download?file_path=' + encodeURIComponent(filename);
+            var href = origin ? (origin + rel) : rel;
+            return '<a ' + before + 'href="' + href + '" target="_blank" download' + '>';
         }
     );
-    // 已是 /api/download 的链接：保证显示为可读文件名（解码 %E5%AE%9E 等）
+    // 已是 /api/download 的链接（相对或绝对 URL）：统一编码 path，并加上 target="_blank" download
     html = html.replace(
-        /<a\s+([^>]*?)href=["'](\/api\/download\?file_path=)([^"']+)["']([^>]*)>([^<]*)<\/a>/gi,
-        function (_, before, prefix, rawPath, after, linkText) {
+        /<a\s+([^>]*?)href=["'](https?:\/\/[^"']*?\/api\/download\?file_path=|\/api\/download\?file_path=)([^"']+)["']([^>]*)>([^<]*)<\/a>/gi,
+        function (_, before, _prefix, rawPath, after, linkText) {
             try { var decoded = decodeURIComponent(rawPath.replace(/\+/g, ' ')); } catch (e) { decoded = rawPath; }
             var display = (linkText && linkText.trim()) ? linkText.trim() : decoded.split('/').pop();
             if (/%[0-9A-Fa-f]{2}/.test(display)) { try { display = decodeURIComponent(display); } catch (e) {} }
-            return '<a ' + before + 'href="' + prefix + encodeURIComponent(decoded) + '"' + after + '><i class="fas fa-file-download"></i> ' + escapeHtml(display) + '</a>';
+            var encodedPath = encodeURIComponent(decoded);
+            var rel = '/api/download?file_path=' + encodedPath;
+            var href = origin ? (origin + rel) : rel;
+            return '<a ' + before + 'href="' + href + '" target="_blank" download' + after + '><i class="fas fa-file-download"></i> ' + escapeHtml(display) + '</a>';
         }
     );
     return html;
+}
+
+/** 图片：内联预览 */
+var RICH_PREVIEW_IMAGE_EXT = { jpg: 1, jpeg: 1, png: 1, gif: 1, webp: 1, svg: 1, bmp: 1, ico: 1 };
+/** 视频 */
+var RICH_PREVIEW_VIDEO_EXT = { mp4: 1, webm: 1, ogg: 1, mov: 1, m4v: 1, ogv: 1 };
+/**
+ * Office：正式环境用微软在线嵌入预览（文件 URL 须 HTTPS 且对公网可访问）。
+ * 本地 http / localhost 下改为「卡片 + 下载」，避免空白 iframe。
+ * 调试隧道等场景可在控制台设 window.__FORCE_OFFICE_PREVIEW__ = true 强制走嵌入。
+ */
+var RICH_PREVIEW_OFFICE_EXT = { doc: 1, docx: 1, xls: 1, xlsx: 1, ppt: 1, pptx: 1 };
+/** 不作为「外链文件」处理的扩展（避免把普通网页链成卡片） */
+var RICH_PREVIEW_SKIP_EXT = { html: 1, htm: 1, js: 1, mjs: 1, css: 1, php: 1, asp: 1, aspx: 1 };
+/** mermaid.ink 等对 GET URL 长度敏感，超长易 400；避免 <img> 反复失败拖慢页面 */
+var MERMAID_INK_MAX_SRC_LEN = 7500;
+
+function resolveHrefToAbsolute(href) {
+    if (!href) return '';
+    if (/^https?:\/\//i.test(href)) return href;
+    var o = getPageOrigin();
+    if (href.indexOf('/') === 0) return (o || '') + href;
+    return (o || '') + '/' + href.replace(/^\.\//, '');
+}
+
+function parseDownloadFilePathFromHref(href) {
+    if (!href || href.indexOf('/api/download') === -1) return '';
+    var m = /[?&]file_path=([^&'#]+)/i.exec(href);
+    if (!m) return '';
+    try {
+        return decodeURIComponent(m[1].replace(/\+/g, ' '));
+    } catch (e) {
+        return m[1];
+    }
+}
+
+function fileExtFromName(name) {
+    if (!name || name.indexOf('.') < 0) return '';
+    var p = name.split('.').pop();
+    return (p || '').toLowerCase();
+}
+
+/**
+ * 解析可增强预览的链接：同源 /api/download 或带明确扩展名的 http(s) 直链。
+ * @returns {{ absUrl: string, displayName: string, ext: string, filePath: string } | null}
+ */
+function parseRichFileLink(href) {
+    if (!href || /^(mailto:|javascript:)/i.test(href)) return null;
+    var absUrl = resolveHrefToAbsolute(href);
+    var filePath = parseDownloadFilePathFromHref(href);
+    var displayName = '';
+    var ext = '';
+    if (filePath) {
+        displayName = filePath.split('/').pop() || filePath;
+        ext = fileExtFromName(displayName);
+    } else if (/^https?:\/\//i.test(href)) {
+        try {
+            var u = new URL(href);
+            var mh = (u.hostname || '').toLowerCase();
+            var mp = u.pathname || '';
+            if (mh === 'mermaid.ink' && (mp.indexOf('/img/') === 0 || mp.indexOf('/svg/') === 0)) {
+                var norm = normalizeMermaidInkUrlString(href);
+                if (norm.length > MERMAID_INK_MAX_SRC_LEN) {
+                    return null;
+                }
+                ext = mp.indexOf('/svg/') === 0 ? 'svg' : 'png';
+                return {
+                    absUrl: norm,
+                    displayName: ext === 'svg' ? 'mermaid.svg' : 'mermaid.png',
+                    ext: ext,
+                    filePath: '',
+                };
+            }
+            displayName = u.pathname.split('/').pop() || '';
+            if (!displayName || displayName.indexOf('.') < 0) return null;
+            ext = fileExtFromName(displayName);
+            if (RICH_PREVIEW_SKIP_EXT[ext]) return null;
+        } catch (e) {
+            return null;
+        }
+    } else {
+        return null;
+    }
+    if (!ext) return null;
+    return { absUrl: absUrl, displayName: displayName, ext: ext, filePath: filePath };
+}
+
+function officeEmbedViewerSrc(fileUrl) {
+    return 'https://view.officeapps.live.com/op/embed.aspx?src=' + encodeURIComponent(fileUrl);
+}
+
+/**
+ * 是否使用 Office Online 嵌入：仅 HTTPS 且非本机 hostname；否则用下载卡片。
+ */
+function shouldUseOfficeOnlinePreview(fileAbsUrl) {
+    if (typeof window !== 'undefined' && window.__FORCE_OFFICE_PREVIEW__ === true) {
+        return true;
+    }
+    try {
+        var u = new URL(fileAbsUrl, typeof window !== 'undefined' && window.location ? window.location.href : 'https://example.com/');
+        if (u.protocol !== 'https:') {
+            return false;
+        }
+        var h = (u.hostname || '').toLowerCase();
+        if (h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '0.0.0.0') {
+            return false;
+        }
+        if (h.endsWith('.local')) {
+            return false;
+        }
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+function faIconForExt(ext) {
+    if (RICH_PREVIEW_OFFICE_EXT[ext]) {
+        if (ext === 'xls' || ext === 'xlsx') return { cls: 'fa-file-excel', tone: 'excel' };
+        if (ext === 'ppt' || ext === 'pptx') return { cls: 'fa-file-powerpoint', tone: 'ppt' };
+        return { cls: 'fa-file-word', tone: 'word' };
+    }
+    if (ext === 'pdf') return { cls: 'fa-file-pdf', tone: 'pdf' };
+    if (RICH_PREVIEW_VIDEO_EXT[ext]) return { cls: 'fa-file-video', tone: 'video' };
+    if (RICH_PREVIEW_IMAGE_EXT[ext]) return { cls: 'fa-file-image', tone: 'image' };
+    if (ext === 'zip' || ext === 'rar' || ext === '7z' || ext === 'tar' || ext === 'gz') return { cls: 'fa-file-zipper', tone: 'archive' };
+    if (ext === 'py' || ext === 'json' || ext === 'xml' || ext === 'yaml' || ext === 'yml') return { cls: 'fa-file-code', tone: 'code' };
+    return { cls: 'fa-file', tone: 'generic' };
+}
+
+/**
+ * Markdown 里的 ![](mermaid.ink/...) 会变成 <img>；超长 URL 不请求图片，改为提示块。
+ */
+function demoteOversizedMermaidInkImages(root) {
+    if (!root || !root.querySelectorAll) return;
+    var list = root.querySelectorAll('img[src*="mermaid.ink"]');
+    for (var i = 0; i < list.length; i++) {
+        var img = list[i];
+        if (img.closest('pre, code')) continue;
+        var src = img.getAttribute('src') || '';
+        var norm = normalizeMermaidInkUrlString(src);
+        if (norm.length <= MERMAID_INK_MAX_SRC_LEN) {
+            if (norm !== src) img.setAttribute('src', norm);
+            continue;
+        }
+        var wrap = document.createElement('div');
+        wrap.className = 'file-preview-rich file-preview-rich--mermaid-too-long';
+        wrap.innerHTML =
+            '<p class="file-preview-hint">' +
+            'Mermaid 预览链接过长，在线服务通常会拒绝（400）。请使用正文中的 <code>```mermaid</code> 源码到 ' +
+            '<a href="https://mermaid.live" target="_blank" rel="noopener noreferrer">mermaid.live</a> 渲染，或' +
+            '<a href="' +
+            escapeHtml(norm) +
+            '" target="_blank" rel="noopener noreferrer">尝试打开原链接</a>。</p>';
+        img.parentNode.replaceChild(wrap, img);
+    }
+}
+
+/**
+ * 将消息区域内的文件类 <a> 转为图片 / PDF iframe / video / Office 嵌入 / 通用卡片。
+ * @param {ParentNode} root - .msg-content、.final-answer 或整条 .message
+ */
+function enhanceRichFilePreviewsInContainer(root) {
+    if (!root || !root.querySelectorAll) return;
+    var anchors = Array.prototype.slice.call(root.querySelectorAll('a[href]'));
+    anchors.forEach(function (a) {
+        if (a.closest('pre, code, .file-preview-rich')) return;
+        var href = a.getAttribute('href');
+        if (!href) return;
+        var info = parseRichFileLink(href);
+        if (!info) return;
+        var ext = info.ext;
+        var abs = info.absUrl;
+        var name = info.displayName;
+        var safeName = escapeHtml(name);
+        var dlClass = 'file-preview-download';
+
+        if (RICH_PREVIEW_IMAGE_EXT[ext]) {
+            if (/mermaid\.ink/i.test(abs)) {
+                abs = normalizeMermaidInkUrlString(abs);
+            }
+            if (/mermaid\.ink/i.test(abs) && abs.length > MERMAID_INK_MAX_SRC_LEN) {
+                var longBox = document.createElement('div');
+                longBox.className = 'file-preview-rich file-preview-rich--mermaid-too-long';
+                longBox.innerHTML =
+                    '<p class="file-preview-hint">' +
+                    'Mermaid 预览链接过长，在线服务通常会拒绝（400）。请用正文里的 Mermaid 源码到 ' +
+                    '<a href="https://mermaid.live" target="_blank" rel="noopener noreferrer">mermaid.live</a>，或' +
+                    '<a href="' +
+                    escapeHtml(abs) +
+                    '" target="_blank" rel="noopener noreferrer">尝试打开原链接</a>。</p>';
+                a.replaceWith(longBox);
+                return;
+            }
+            var fig = document.createElement('div');
+            fig.className = 'file-preview-rich file-preview-rich--image';
+            fig.innerHTML =
+                '<figure class="file-preview-image-frame file-preview-skeleton" aria-label="' + safeName + '">' +
+                '<img src="' + escapeHtml(abs) + '" alt="' + safeName + '" loading="lazy" decoding="async"/>' +
+                '</figure>' +
+                '<div class="file-preview-actions">' +
+                '<a class="' + dlClass + '" href="' + escapeHtml(abs) + '" target="_blank" rel="noopener noreferrer" download><i class="fas fa-download"></i> 下载 / 新窗口打开</a>' +
+                '</div>';
+            var imgEl = fig.querySelector('img');
+            var frame = fig.querySelector('.file-preview-image-frame');
+            if (imgEl && frame) {
+                imgEl.addEventListener('load', function () {
+                    frame.classList.remove('file-preview-skeleton');
+                });
+                imgEl.addEventListener('error', function () {
+                    frame.classList.remove('file-preview-skeleton');
+                    frame.classList.add('file-preview-broken');
+                    var sp = document.createElement('span');
+                    sp.className = 'file-preview-broken-text';
+                    sp.textContent = '图片无法加载，请尝试下载查看';
+                    imgEl.replaceWith(sp);
+                });
+            }
+            a.replaceWith(fig);
+            return;
+        }
+
+        if (ext === 'pdf') {
+            var pdfWrap = document.createElement('div');
+            pdfWrap.className = 'file-preview-rich file-preview-rich--pdf';
+            pdfWrap.innerHTML =
+                '<iframe class="file-preview-iframe file-preview-iframe--pdf" title="' + safeName + '" src="' + escapeHtml(abs) + '#toolbar=1" loading="lazy" sandbox="allow-scripts allow-same-origin allow-downloads allow-popups allow-forms"></iframe>' +
+                '<div class="file-preview-actions">' +
+                '<a class="' + dlClass + '" href="' + escapeHtml(abs) + '" target="_blank" rel="noopener noreferrer" download><i class="fas fa-download"></i> 下载 PDF</a>' +
+                '</div>';
+            a.replaceWith(pdfWrap);
+            return;
+        }
+
+        if (RICH_PREVIEW_VIDEO_EXT[ext]) {
+            var vid = document.createElement('div');
+            vid.className = 'file-preview-rich file-preview-rich--video';
+            vid.innerHTML =
+                '<video class="file-preview-video" controls preload="metadata" playsinline src="' + escapeHtml(abs) + '">' +
+                '您的浏览器不支持视频标签。</video>' +
+                '<div class="file-preview-actions">' +
+                '<a class="' + dlClass + '" href="' + escapeHtml(abs) + '" target="_blank" rel="noopener noreferrer" download><i class="fas fa-download"></i> 下载视频</a>' +
+                '</div>';
+            a.replaceWith(vid);
+            return;
+        }
+
+        if (RICH_PREVIEW_OFFICE_EXT[ext]) {
+            var icOff = faIconForExt(ext);
+            var off = document.createElement('div');
+            off.className = 'file-preview-rich file-preview-rich--office';
+            if (shouldUseOfficeOnlinePreview(abs)) {
+                var viewer = officeEmbedViewerSrc(abs);
+                off.innerHTML =
+                    '<iframe class="file-preview-iframe file-preview-iframe--office" title="' + safeName + '" src="' + escapeHtml(viewer) + '" loading="lazy" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-downloads"></iframe>' +
+                    '<p class="file-preview-hint">由微软 Office Online 嵌入预览（部署为 <strong>HTTPS</strong> 且下载链接对公网可访问时生效）。</p>' +
+                    '<div class="file-preview-actions">' +
+                    '<a class="' + dlClass + '" href="' + escapeHtml(viewer) + '" target="_blank" rel="noopener noreferrer"><i class="fas fa-up-right-from-square"></i> 新窗口预览</a>' +
+                    '<a class="' + dlClass + '" href="' + escapeHtml(abs) + '" target="_blank" rel="noopener noreferrer" download><i class="fas fa-download"></i> 下载原文件</a>' +
+                    '</div>';
+            } else {
+                off.classList.add('file-preview-rich--office-fallback');
+                off.innerHTML =
+                    '<div class="file-preview-card file-preview-card--' + icOff.tone + '">' +
+                    '<div class="file-preview-card-icon"><i class="fas ' + icOff.cls + '"></i></div>' +
+                    '<div class="file-preview-card-body">' +
+                    '<div class="file-preview-card-name">' + safeName + '</div>' +
+                    '<div class="file-preview-card-meta"><span class="file-preview-card-ext">' + escapeHtml(ext.toUpperCase()) + '</span> · 点击下载后用 Office / WPS 打开</div>' +
+                    '</div>' +
+                    '<a class="file-preview-card-hit" href="' + escapeHtml(abs) + '" target="_blank" rel="noopener noreferrer" download aria-label="下载 ' + safeName + '"></a>' +
+                    '</div>' +
+                    '<p class="file-preview-hint file-preview-hint--muted"><i class="fas fa-circle-info"></i> 本地或未使用 HTTPS 时不使用在线嵌入；正式部署到公网 HTTPS 后将自动显示 Office 内嵌预览。隧道调试可在控制台执行 <code>window.__FORCE_OFFICE_PREVIEW__ = true</code> 后刷新。</p>' +
+                    '<div class="file-preview-actions">' +
+                    '<a class="' + dlClass + '" href="' + escapeHtml(abs) + '" target="_blank" rel="noopener noreferrer" download><i class="fas fa-download"></i> 下载</a>' +
+                    '</div>';
+            }
+            a.replaceWith(off);
+            return;
+        }
+
+        var ic = faIconForExt(ext);
+        var card = document.createElement('div');
+        card.className = 'file-preview-rich file-preview-rich--card';
+        card.innerHTML =
+            '<div class="file-preview-card file-preview-card--' + ic.tone + '">' +
+            '<div class="file-preview-card-icon"><i class="fas ' + ic.cls + '"></i></div>' +
+            '<div class="file-preview-card-body">' +
+            '<div class="file-preview-card-name">' + safeName + '</div>' +
+            '<div class="file-preview-card-meta"><span class="file-preview-card-ext">' + escapeHtml(ext.toUpperCase()) + '</span> · 点击卡片下载</div>' +
+            '</div>' +
+            '<a class="file-preview-card-hit" href="' + escapeHtml(abs) + '" target="_blank" rel="noopener noreferrer" download aria-label="下载 ' + safeName + '"></a>' +
+            '</div>';
+        a.replaceWith(card);
+    });
+    demoteOversizedMermaidInkImages(root);
 }
 
 let currentHistory = [];
@@ -55,50 +501,119 @@ let streamAbortController = null;
 /** 是否已完成 API 配置；未配置时禁止发送消息 */
 let apiConfigOk = false;
 
+/** 与后端 master_prompt 一致的对话上下文字数上限 */
+const HISTORY_CONTEXT_MAX_CHARS = 8000;
+
+/**
+ * 计算与后端 format_history 一致后的字符串长度（用户: ...\n助手: ...）
+ * 用于进度条展示，与后端截断逻辑一致。
+ */
+function getHistoryContextLength(history) {
+    if (!history || history.length === 0) return 0;
+    var lines = [];
+    for (var i = 0; i < history.length; i++) {
+        var roleName = history[i].role === 'user' ? '用户' : '助手';
+        lines.push(roleName + ': ' + (history[i].content || ''));
+    }
+    return lines.join('\n').length;
+}
+
+/** 更新右上角对话上下文进度条与提示 */
+function updateContextLengthUI() {
+    var wrap = document.getElementById('contextLengthWrap');
+    var fill = document.getElementById('contextLengthFill');
+    var text = document.getElementById('contextLengthText');
+    var warn = document.getElementById('contextLengthWarn');
+    if (!wrap || !fill || !text || !warn) return;
+    var len = getHistoryContextLength(currentHistory);
+    var pct = Math.min(100, (len / HISTORY_CONTEXT_MAX_CHARS) * 100);
+    fill.style.width = pct + '%';
+    text.textContent = len + ' / ' + HISTORY_CONTEXT_MAX_CHARS;
+    if (len >= HISTORY_CONTEXT_MAX_CHARS) {
+        warn.style.display = 'block';
+        warn.textContent = '本次对话框上下文过长，建议新建对话框';
+    } else if (len >= HISTORY_CONTEXT_MAX_CHARS * 0.85) {
+        warn.style.display = 'block';
+        warn.textContent = '建议新建对话框';
+    } else {
+        warn.style.display = 'none';
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     loadProfile();
     loadSessions(); // Load history
     setupEventListeners();
     checkApiKeyConfig();
+    updateContextLengthUI();
 });
+
+function _sessionSource(s) {
+    if (s.source === 'feishu') return 'feishu';
+    if (s.id && String(s.id).startsWith('feishu_')) return 'feishu';
+    return 'web';
+}
+
+function _appendHistoryItems(container, sessionRows, activeId) {
+    if (!container) return;
+    container.innerHTML = '';
+    if (!sessionRows.length) {
+        var empty = document.createElement('div');
+        empty.className = 'history-empty-hint';
+        empty.textContent = '暂无';
+        container.appendChild(empty);
+        return;
+    }
+    sessionRows.forEach(function (s) {
+        var item = document.createElement('div');
+        item.className = 'history-item ' + (s.id === activeId ? 'active' : '');
+        var date = new Date(s.updated_at * 1000);
+        var timeStr = date.toLocaleDateString() + ' ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        item.innerHTML =
+            '<div class="history-title">' +
+            (s.title || '对话') +
+            '</div>' +
+            '<div class="history-time">' +
+            timeStr +
+            '</div>' +
+            '<button class="delete-chat-btn" title="删除对话">' +
+            '<i class="fas fa-times"></i>' +
+            '</button>';
+        item.addEventListener('click', function (e) {
+            if (e.target.closest('.delete-chat-btn')) return;
+            loadSession(s.id);
+        });
+        var delBtn = item.querySelector('.delete-chat-btn');
+        delBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            deleteSession(s.id);
+        });
+        container.appendChild(item);
+    });
+}
 
 async function loadSessions() {
     try {
         const res = await fetch('/api/sessions');
         const sessions = await res.json();
-        const list = document.getElementById('historyList');
-        list.innerHTML = '';
-        
-        sessions.forEach(s => {
-            const item = document.createElement('div');
-            item.className = `history-item ${s.id === sessionId ? 'active' : ''}`;
-            
-            // Format time
-            const date = new Date(s.updated_at * 1000);
-            const timeStr = date.toLocaleDateString() + ' ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            item.innerHTML = `
-                <div class="history-title">${s.title}</div>
-                <div class="history-time">${timeStr}</div>
-                <button class="delete-chat-btn" title="删除对话">
-                    <i class="fas fa-times"></i>
-                </button>
-            `;
-            item.addEventListener('click', (e) => {
-                if (e.target.closest('.delete-chat-btn')) return;
-                loadSession(s.id);
-            });
-            
-            // Delete button
-            const delBtn = item.querySelector('.delete-chat-btn');
-            delBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                deleteSession(s.id);
-            });
-
-            list.appendChild(item);
+        const webList = document.getElementById('historyListWeb');
+        const feishuList = document.getElementById('historyListFeishu');
+        const webRows = sessions.filter(function (s) {
+            return _sessionSource(s) === 'web';
         });
+        const feishuRows = sessions.filter(function (s) {
+            return _sessionSource(s) === 'feishu';
+        });
+        webRows.sort(function (a, b) {
+            return (b.updated_at || 0) - (a.updated_at || 0);
+        });
+        feishuRows.sort(function (a, b) {
+            return (b.updated_at || 0) - (a.updated_at || 0);
+        });
+        _appendHistoryItems(webList, webRows, sessionId);
+        _appendHistoryItems(feishuList, feishuRows, sessionId);
     } catch (e) {
-        console.error("Load sessions failed", e);
+        console.error('Load sessions failed', e);
     }
 }
 
@@ -127,7 +642,7 @@ async function loadSession(sid) {
             addMessage(msg.role, msg.content, null, opts);
             currentHistory.push({role: msg.role, content: msg.content});
         }
-        
+        updateContextLengthUI();
         loadSessions();
     } catch(e) {
         alert('无法加载对话: ' + e.message);
@@ -188,8 +703,9 @@ function setupEventListeners() {
     document.getElementById('settingsTriggerBtn').addEventListener('click', () => {
         settingsModal.style.display = 'flex';
         switchSettingsTab('api');
+        requestAnimationFrame(() => requestAnimationFrame(() => updateSettingsTabSlider()));
         showSettingsLoading(true);
-        Promise.all([loadConfig(), loadApiKeyConfig()]).finally(() => showSettingsLoading(false));
+        Promise.all([loadConfig(), loadApiKeyConfig(), loadSkillsPanel()]).finally(() => showSettingsLoading(false));
     });
     
     // Tab Switching
@@ -204,12 +720,33 @@ function setupEventListeners() {
     });
     document.getElementById('settingsForm').addEventListener('submit', saveConfig);
     document.getElementById('saveApiConfigBtn').addEventListener('click', saveApiConfig);
+    const saveFeishuBtn = document.getElementById('saveFeishuConfigBtn');
+    if (saveFeishuBtn) saveFeishuBtn.addEventListener('click', saveFeishuConfig);
+
+    // 飞书滑动开关：点击切换，并同步视觉
+    const feishuToggleWrap = document.getElementById('feishuToggleWrap');
+    if (feishuToggleWrap) {
+        feishuToggleWrap.addEventListener('click', function () {
+            const cb = document.getElementById('feishuEnabled');
+            if (cb) {
+                cb.checked = !cb.checked;
+                syncFeishuToggleDisplay();
+            }
+        });
+        feishuToggleWrap.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                feishuToggleWrap.click();
+            }
+        });
+    }
     document.getElementById('openApiConfigBtn').addEventListener('click', () => {
         document.getElementById('apiConfigRequiredOverlay').style.display = 'none';
         settingsModal.style.display = 'flex';
         switchSettingsTab('api');
+        requestAnimationFrame(() => requestAnimationFrame(() => updateSettingsTabSlider()));
         showSettingsLoading(true);
-        Promise.all([loadConfig(), loadApiKeyConfig()]).finally(() => showSettingsLoading(false));
+        Promise.all([loadConfig(), loadApiKeyConfig(), loadSkillsPanel()]).finally(() => showSettingsLoading(false));
     });
     document.getElementById('profileForm').addEventListener('submit', saveProfile);
 
@@ -428,9 +965,11 @@ function setupEventListeners() {
                                         applyPlanEvent(d);
                                     } else if (d.type === 'final_response') {
                                         if (finalAnswerEl && d.content != null) {
-                                            finalAnswerEl.innerHTML = postProcessFileLinks(typeof marked !== 'undefined' ? marked.parse(d.content) : d.content.replace(/\n/g, '<br>'));
+                                            finalAnswerEl.innerHTML = postProcessFileLinks(typeof marked !== 'undefined' ? marked.parse(preprocessFileTagsForMarkdown(d.content)) : preprocessFileTagsForMarkdown(d.content).replace(/\n/g, '<br>'));
+                                            enhanceRichFilePreviewsInContainer(finalAnswerEl);
                                             finalAnswerEl.classList.remove('typing-cursor');
                                             currentHistory.push({ role: 'assistant', content: d.content });
+                                            updateContextLengthUI();
                                         }
                                         if (thinkingBox) { thinkingBox.classList.remove('expanded'); thinkingBox.classList.add('collapsed'); }
                                         if (thinkingHeader) thinkingHeader.innerHTML = '<span><i class="fas fa-check"></i> 思考完成</span> <i class="fas fa-chevron-right"></i>';
@@ -518,6 +1057,16 @@ function setupEventListeners() {
     }
 }
 
+/** 更新设置侧栏滑动指示条位置（与当前选中项一致，丝滑切到对应版块） */
+function updateSettingsTabSlider() {
+    const sidebar = document.getElementById('settingsSidebar');
+    const slider = document.getElementById('settingsTabSlider');
+    const activeBtn = sidebar && sidebar.querySelector('.settings-tab-btn.active');
+    if (!sidebar || !slider || !activeBtn) return;
+    slider.style.top = activeBtn.offsetTop + 'px';
+    slider.style.height = activeBtn.offsetHeight + 'px';
+}
+
 /** Switch Settings Tab */
 function switchSettingsTab(tabId) {
     // 1. Update Sidebar Buttons
@@ -529,7 +1078,10 @@ function switchSettingsTab(tabId) {
         }
     });
 
-    // 2. Update Content Panes
+    // 2. 丝滑移动滑动阴影到当前选中项
+    updateSettingsTabSlider();
+
+    // 3. Update Content Panes
     document.querySelectorAll('.settings-tab-pane').forEach(pane => {
         pane.classList.remove('active');
         // Hide by removing active class, display handled by CSS
@@ -539,28 +1091,29 @@ function switchSettingsTab(tabId) {
         targetPane.classList.add('active');
     }
 
-    // 3. Toggle Business Save Bar (Show for non-api tabs)
+    // 4. Toggle Business Save Bar (Show only for rag/tools; api / skills / feishu have own save buttons)
     const saveBar = document.getElementById('businessSaveBar');
     if (saveBar) {
-        saveBar.style.display = (tabId === 'api') ? 'none' : 'block';
+        saveBar.style.display = (tabId === 'rag' || tabId === 'tools') ? 'block' : 'none';
+    }
+
+    if (tabId === 'skills') {
+        loadSkillsPanel();
     }
 }
 
-/** 初始化模式切换：Fast -> Pro -> Plan 循环 */
+/** 初始化模式切换：点击哪个标签，滑块就滑向哪个 */
 function initModeSwitch() {
-    const btn = document.getElementById('modeSwitchBtn');
+    const container = document.getElementById('modeSwitchBtn');
     const select = document.getElementById('planModeSelect');
-    if (!btn || !select) return;
+    if (!container || !select) return;
 
     const modes = ['fast', 'pro', 'plan'];
 
     function updateState(mode) {
-        // Update Select
         select.value = mode;
-        // Update Body Class
         document.body.classList.remove('mode-fast', 'mode-pro', 'mode-plan');
         document.body.classList.add('mode-' + mode);
-        // Trigger change event if needed
         select.dispatchEvent(new Event('change'));
     }
 
@@ -569,11 +1122,12 @@ function initModeSwitch() {
     if (modes.indexOf(currentMode) === -1) currentMode = 'pro';
     updateState(currentMode);
 
-    // 点击循环切换
-    btn.addEventListener('click', function () {
-        const currIndex = modes.indexOf(select.value);
-        const nextIndex = (currIndex + 1) % modes.length;
-        updateState(modes[nextIndex]);
+    // 点击某个标签时，滑块滑向该位置（点哪滑哪）
+    container.addEventListener('click', function (e) {
+        const label = e.target.closest('.mode-label-text');
+        if (label && label.dataset.for && modes.indexOf(label.dataset.for) !== -1) {
+            updateState(label.dataset.for);
+        }
     });
 }
 
@@ -667,7 +1221,7 @@ function showSettingsLoading(show) {
     if (el) el.style.display = show ? 'flex' : 'none';
 }
 
-/** 将 API 配置数据应用到设置表单（main/fast/simple、预设下拉、预设列表），避免重复请求后延迟 */
+/** 将 API 配置数据应用到设置表单（main/fast/simple、飞书、预设下拉、预设列表），避免重复请求后延迟 */
 function applyApiKeyConfigToForm(d) {
     if (!d) return;
     ['main', 'fast', 'simple'].forEach(block => {
@@ -680,6 +1234,17 @@ function applyApiKeyConfigToForm(d) {
         }
         if (document.getElementById(block + 'BaseUrl')) document.getElementById(block + 'BaseUrl').value = b.base_url || '';
     });
+    const feishu = d.feishu || {};
+    const feishuEnabledEl = document.getElementById('feishuEnabled');
+    if (feishuEnabledEl) feishuEnabledEl.checked = !!feishu.enabled;
+    syncFeishuToggleDisplay();
+    if (document.getElementById('feishuAppId')) document.getElementById('feishuAppId').value = feishu.app_id || '';
+    if (document.getElementById('feishuAppSecret')) {
+        const el = document.getElementById('feishuAppSecret');
+        el.value = '';
+        el.placeholder = feishu.app_secret ? (feishu.app_secret + ' (已配置，留空不修改)') : '选填';
+    }
+    if (document.getElementById('feishuAgentChatUrl')) document.getElementById('feishuAgentChatUrl').value = feishu.agent_chat_url || '';
     const currentId = (d.current_preset_id || '').trim();
     const sel = document.getElementById('globalPresetSelect');
     const labelEl = document.getElementById('currentPresetLabel');
@@ -858,11 +1423,13 @@ async function saveApiConfig() {
         api_key: document.getElementById('simpleApiKey').value.trim(),
         base_url: document.getElementById('simpleBaseUrl').value.trim()
     };
+    // 飞书已移至独立 tab，API 保存时沿用当前配置避免覆盖
+    const feishu = (currentApiKeyConfig && currentApiKeyConfig.feishu) ? { ...currentApiKeyConfig.feishu } : { enabled: false, app_id: '', app_secret: '', agent_chat_url: '' };
     const currentPresetId = document.getElementById('globalPresetSelect') ? document.getElementById('globalPresetSelect').value.trim() : '';
     const presets = (currentApiKeyConfig && currentApiKeyConfig.presets) ? currentApiKeyConfig.presets.map(p => ({
         id: p.id, name: p.name, main: p.main || {}, fast: p.fast || {}, simple: p.simple || {}
     })) : [];
-    const payload = { main, fast, simple, presets, current_preset_id: currentPresetId || null };
+    const payload = { main, fast, simple, feishu, presets, current_preset_id: currentPresetId || null };
 
     const nameInput = document.getElementById('newPresetName');
     const presetName = (nameInput && nameInput.value) ? nameInput.value.trim() : '';
@@ -908,6 +1475,236 @@ async function saveApiConfig() {
     }
 }
 
+/** 同步飞书开关显示状态（根据 checkbox 更新滑动条 aria-checked 与样式） */
+function syncFeishuToggleDisplay() {
+    const wrap = document.getElementById('feishuToggleWrap');
+    const cb = document.getElementById('feishuEnabled');
+    if (wrap && cb) {
+        wrap.setAttribute('aria-checked', cb.checked ? 'true' : 'false');
+    }
+}
+
+function syncSkillCardToggle(card) {
+    const wrap = card && card.querySelector('.skill-toggle-wrap');
+    const cb = card && card.querySelector('.skill-toggle-input');
+    if (wrap && cb) {
+        wrap.setAttribute('aria-checked', cb.checked ? 'true' : 'false');
+    }
+}
+
+function collectSkillUserConfigFromCard(card) {
+    const out = {};
+    if (!card) return out;
+    card.querySelectorAll('.skill-config-field').forEach(function (inp) {
+        const k = inp.getAttribute('data-config-key');
+        if (k) {
+            out[k] = inp.value;
+        }
+    });
+    return out;
+}
+
+/** 保存单个 Skill：开关 + 参数（立即影响 Master 是否注册该入口） */
+async function saveSkillFromCard(card, opts) {
+    opts = opts || {};
+    const id = card.getAttribute('data-skill-id');
+    const cb = card.querySelector('.skill-toggle-input');
+    const enabled = cb ? !!cb.checked : true;
+    const user_config = collectSkillUserConfigFromCard(card);
+    try {
+        const res = await fetch('/api/skills', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ skill_id: id, enabled: enabled, user_config: user_config }),
+        });
+        const data = await res.json().catch(function () { return {}; });
+        if (!res.ok) {
+            alert(data.error || '保存失败');
+            return false;
+        }
+        if (!opts.silent) {
+            alert('已保存');
+        }
+        return true;
+    } catch (e) {
+        alert('错误: ' + e.message);
+        return false;
+    }
+}
+
+function renderSkillSettingsList(skills) {
+    const root = document.getElementById('skillSettingsList');
+    if (!root) return;
+    root.innerHTML = '';
+    if (!Array.isArray(skills) || skills.length === 0) {
+        root.innerHTML = '<p class="form-hint">未发现 Skill（请在项目 <code>skill/</code> 下为每个插件提供 <code>use_manual.py</code> 与 <code>tool.py</code>）。</p>';
+        return;
+    }
+    skills.forEach(function (s) {
+        const tmpl = (s.config_template && typeof s.config_template === 'object') ? s.config_template : {};
+        const user = (s.user_config && typeof s.user_config === 'object') ? s.user_config : {};
+        const keySet = {};
+        Object.keys(tmpl).forEach(function (k) { keySet[k] = true; });
+        Object.keys(user).forEach(function (k) { keySet[k] = true; });
+        const keys = Object.keys(keySet).sort();
+
+        const card = document.createElement('div');
+        card.className = 'skill-settings-card';
+        card.setAttribute('data-skill-id', s.id);
+
+        const head = document.createElement('div');
+        head.className = 'skill-settings-card-head';
+
+        const info = document.createElement('div');
+        info.className = 'skill-settings-card-info';
+        const h4 = document.createElement('h4');
+        h4.className = 'skill-settings-title';
+        h4.textContent = s.folder || s.id;
+        const fnHint = document.createElement('p');
+        fnHint.className = 'skill-settings-fn form-hint';
+        fnHint.innerHTML = '函数名：<code>' + escapeHtml(s.id) + '</code>';
+        const descEl = document.createElement('p');
+        descEl.className = 'skill-settings-desc';
+        descEl.textContent = s.description || '';
+        info.appendChild(h4);
+        info.appendChild(fnHint);
+        info.appendChild(descEl);
+
+        const toggleWrap = document.createElement('div');
+        toggleWrap.className = 'skill-toggle-wrap feishu-toggle-wrap';
+        toggleWrap.setAttribute('role', 'switch');
+        toggleWrap.setAttribute('tabindex', '0');
+        toggleWrap.setAttribute('aria-checked', s.enabled ? 'true' : 'false');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'skill-toggle-input feishu-toggle-input';
+        checkbox.setAttribute('aria-hidden', 'true');
+        checkbox.checked = !!s.enabled;
+        const track = document.createElement('span');
+        track.className = 'feishu-toggle-track';
+        const knob = document.createElement('span');
+        knob.className = 'feishu-toggle-knob';
+        track.appendChild(knob);
+        toggleWrap.appendChild(checkbox);
+        toggleWrap.appendChild(track);
+
+        head.appendChild(info);
+        head.appendChild(toggleWrap);
+        card.appendChild(head);
+
+        const expandBtn = document.createElement('button');
+        expandBtn.type = 'button';
+        expandBtn.className = 'skill-expand-btn';
+        expandBtn.innerHTML = '<i class="fas fa-sliders-h"></i> 参数配置 <i class="fas fa-chevron-down skill-chevron"></i>';
+        card.appendChild(expandBtn);
+
+        const drawer = document.createElement('div');
+        drawer.className = 'skill-config-drawer';
+
+        if (keys.length === 0) {
+            const hint = document.createElement('p');
+            hint.className = 'form-hint';
+            hint.textContent = '该 Skill 目录下无 config.jsonl 或为空；仍可只保存开关。';
+            drawer.appendChild(hint);
+        } else {
+            keys.forEach(function (k) {
+                const row = document.createElement('div');
+                row.className = 'form-group skill-config-row';
+                const label = document.createElement('label');
+                label.textContent = k;
+                const inp = document.createElement('input');
+                inp.type = 'text';
+                inp.className = 'skill-config-field';
+                inp.setAttribute('data-config-key', k);
+                const u = user[k];
+                const t = tmpl[k];
+                const defVal = (u != null && String(u) !== '') ? u : t;
+                inp.value = defVal != null ? String(defVal) : '';
+                if (t != null) {
+                    inp.placeholder = String(t);
+                }
+                row.appendChild(label);
+                row.appendChild(inp);
+                drawer.appendChild(row);
+            });
+        }
+
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'save-btn skill-save-btn';
+        saveBtn.innerHTML = '<i class="fas fa-save"></i> 保存本 Skill';
+        drawer.appendChild(saveBtn);
+
+        card.appendChild(drawer);
+
+        toggleWrap.addEventListener('click', function (e) {
+            e.stopPropagation();
+            checkbox.checked = !checkbox.checked;
+            syncSkillCardToggle(card);
+            saveSkillFromCard(card, { silent: true });
+        });
+        toggleWrap.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggleWrap.click();
+            }
+        });
+
+        expandBtn.addEventListener('click', function () {
+            const open = drawer.classList.toggle('open');
+            expandBtn.classList.toggle('open', open);
+        });
+
+        saveBtn.addEventListener('click', function () {
+            saveSkillFromCard(card, { silent: false });
+        });
+
+        root.appendChild(card);
+        syncSkillCardToggle(card);
+    });
+}
+
+async function loadSkillsPanel() {
+    const root = document.getElementById('skillSettingsList');
+    if (!root) return;
+    root.innerHTML = '<p class="form-hint skill-loading-hint"><i class="fas fa-spinner fa-spin"></i> 加载中…</p>';
+    try {
+        const res = await fetch('/api/skills');
+        const data = await res.json();
+        renderSkillSettingsList(data.skills || []);
+    } catch (e) {
+        console.error('Load skills failed', e);
+        root.innerHTML = '<p class="form-hint">加载 Skill 列表失败。</p>';
+    }
+}
+
+/** 保存飞书配置（独立版块）：启用时服务端自动运行 bot */
+async function saveFeishuConfig() {
+    const enabled = !!(document.getElementById('feishuEnabled') && document.getElementById('feishuEnabled').checked);
+    const app_id = (document.getElementById('feishuAppId') && document.getElementById('feishuAppId').value) ? document.getElementById('feishuAppId').value.trim() : '';
+    const app_secret = (document.getElementById('feishuAppSecret') && document.getElementById('feishuAppSecret').value) ? document.getElementById('feishuAppSecret').value.trim() : '';
+    const agent_chat_url = (document.getElementById('feishuAgentChatUrl') && document.getElementById('feishuAgentChatUrl').value) ? document.getElementById('feishuAgentChatUrl').value.trim() : '';
+    if (enabled && (!app_id || !app_secret)) {
+        alert('启用飞书机器人需填写 App ID 与 App Secret');
+        return;
+    }
+    const payload = { enabled, app_id, app_secret, agent_chat_url };
+    try {
+        const res = await fetch('/api/feishu_config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+            if (currentApiKeyConfig) currentApiKeyConfig.feishu = data.feishu || { enabled, app_id, app_secret, agent_chat_url };
+            applyApiKeyConfigToForm(currentApiKeyConfig || { feishu: payload });
+            const msg = data.bot_started ? '飞书配置已保存，机器人已启动。' : data.bot_stopped ? '飞书配置已保存，机器人已停止。' : '飞书配置已保存。';
+            alert(msg);
+        } else {
+            alert(data.error || '保存失败');
+        }
+    } catch (e) {
+        alert('错误: ' + e.message);
+    }
+}
+
 /** 加载系统配置到设置表单 */
 async function loadConfig() {
     try {
@@ -915,15 +1712,13 @@ async function loadConfig() {
         const data = await res.json();
         const form = document.getElementById('settingsForm');
         if (!form) return;
-        const keys = ['MAX_WORKERS', 'JIAODIAN_START_PAGE', 'CHROMA_PERSIST_DIR', 'RERANK_TOP_N', 'RECALL_TOP_K', 'RERANKER_MODEL', 'ALLOWED_CMD_DIRS'];
+        const keys = ['MAX_WORKERS', 'JIAODIAN_START_PAGE', 'CHROMA_PERSIST_DIR', 'RECALL_TOP_K', 'KNOWLEDGE_TOP_K', 'ALLOWED_CMD_DIRS'];
         keys.forEach(function (k) {
             const el = form.elements[k];
             if (el && el.type !== 'checkbox') {
                 el.value = data[k] != null ? String(data[k]) : '';
             }
         });
-        const cb = form.elements['ENABLE_RERANKER'];
-        if (cb) cb.checked = !!data['ENABLE_RERANKER'];
     } catch (e) {
         console.error('Load config failed', e);
     }
@@ -935,22 +1730,17 @@ async function saveConfig(e) {
     const form = document.getElementById('settingsForm');
     if (!form) return;
     const payload = {};
-    const keys = ['MAX_WORKERS', 'JIAODIAN_START_PAGE', 'CHROMA_PERSIST_DIR', 'RERANK_TOP_N', 'RECALL_TOP_K', 'RERANKER_MODEL', 'ALLOWED_CMD_DIRS'];
+    const keys = ['MAX_WORKERS', 'JIAODIAN_START_PAGE', 'CHROMA_PERSIST_DIR', 'RECALL_TOP_K', 'KNOWLEDGE_TOP_K', 'ALLOWED_CMD_DIRS'];
+    const intKeys = ['MAX_WORKERS', 'JIAODIAN_START_PAGE', 'RECALL_TOP_K', 'KNOWLEDGE_TOP_K'];
     keys.forEach(function (k) {
         const el = form.elements[k];
         if (el && el.type !== 'checkbox') {
             const v = el.value.trim();
             if (v !== '') {
-                if (['MAX_WORKERS', 'JIAODIAN_START_PAGE', 'RERANK_TOP_N', 'RECALL_TOP_K'].indexOf(k) >= 0) {
-                    payload[k] = parseInt(v, 10);
-                } else {
-                    payload[k] = v;
-                }
+                payload[k] = intKeys.indexOf(k) >= 0 ? parseInt(v, 10) : v;
             }
         }
     });
-    const cb = form.elements['ENABLE_RERANKER'];
-    if (cb) payload['ENABLE_RERANKER'] = cb.checked;
     try {
         const res = await fetch('/api/config', {
             method: 'POST',
@@ -1079,6 +1869,7 @@ async function sendMessage() {
     }
     addMessage('user', displayMsg);
     currentHistory.push({ role: 'user', content: apiMsg });
+    updateContextLengthUI();
     const assistantMsgId = 'msg-' + Date.now();
     const assistantAvatarHtml = profileData.assistant_avatar
         ? `<div class="msg-avatar"><img src="${profileData.assistant_avatar}" alt="" class="msg-avatar-img"></div>`
@@ -1292,10 +2083,12 @@ async function sendMessage() {
                             thinkingHeader.innerHTML = `<span><i class="fas fa-check"></i> 思考完成</span> <i class="fas fa-chevron-right"></i>`;
                             
                             fullResponseText = data.content || '';
-                            var renderedHtml = (typeof marked !== 'undefined' ? marked.parse(fullResponseText) : fullResponseText.replace(/\n/g, '<br>'));
+                            var renderedHtml = (typeof marked !== 'undefined' ? marked.parse(preprocessFileTagsForMarkdown(fullResponseText)) : preprocessFileTagsForMarkdown(fullResponseText).replace(/\n/g, '<br>'));
                             finalAnswer.innerHTML = postProcessFileLinks(renderedHtml);
+                            enhanceRichFilePreviewsInContainer(finalAnswer);
                             finalAnswer.classList.remove('typing-cursor');
                             currentHistory.push({role: 'assistant', content: fullResponseText});
+                            updateContextLengthUI();
                             if (pendingRecommendedQuestions.length) {
                                 const msgContent = msgDiv.querySelector('.msg-content');
                                 const recWrap = document.createElement('div');
@@ -1444,7 +2237,7 @@ function addMessage(role, content, id = null, options = {}) {
         : `<div class="msg-avatar">${role === 'user' ? '👤' : '🤖'}</div>`;
 
     const isAssistantWithExtras = role === 'assistant' && options.isLatest && (options.thinking?.length || options.recommended_questions?.length);
-    let contentHtml = typeof marked !== 'undefined' ? marked.parse(content || '') : (content || '').replace(/\n/g, '<br>');
+    let contentHtml = typeof marked !== 'undefined' ? marked.parse(preprocessFileTagsForMarkdown(content || '')) : preprocessFileTagsForMarkdown(content || '').replace(/\n/g, '<br>');
     if (role === 'assistant') {
         contentHtml = postProcessFileLinks(contentHtml);
     }
@@ -1527,6 +2320,7 @@ function addMessage(role, content, id = null, options = {}) {
     }
 
     chatContainer.appendChild(div);
+    enhanceRichFilePreviewsInContainer(div);
     chatContainer.scrollTop = chatContainer.scrollHeight;
 }
 
@@ -1724,12 +2518,16 @@ function sendQuickPrompt(text) {
 function newChat() {
     sessionId = Date.now().toString();
     currentHistory = [];
+    updateContextLengthUI();
     chatContainer.innerHTML = '';
     chatContainer.appendChild(welcomeScreen);
     welcomeScreen.style.display = 'block';
     var planAskPanel = document.getElementById('planAskPanel');
     if (planAskPanel) planAskPanel.style.display = 'none';
     loadSessions();
+    if (window.sztuMascot && typeof window.sztuMascot.triggerOpeningGreeting === 'function') {
+        window.sztuMascot.triggerOpeningGreeting();
+    }
 }
 
 /** 一键清空全部历史对话 */

@@ -261,6 +261,24 @@ body {
     letter-spacing: 0.08em;
     font-weight: 600;
 }
+.history-subhead {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    margin: 10px 0 6px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+.history-subhead--feishu {
+    margin-top: 14px;
+    padding-top: 8px;
+    border-top: 1px solid var(--glass-border);
+}
+.history-empty-hint {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    padding: 6px 4px 10px;
+    opacity: 0.75;
+}
 .history-item {
     padding: 14px;
     border-radius: var(--radius-md);
@@ -375,7 +393,52 @@ body {
 }
 .chat-header-right {
     min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
 }
+
+/* 对话上下文字数进度条：绿→深绿→橙→红 */
+.context-length-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 140px;
+    max-width: 200px;
+}
+.context-length-bar {
+    flex: 1;
+    height: 6px;
+    min-width: 60px;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 3px;
+    overflow: hidden;
+}
+.context-length-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 3px;
+    transition: width 0.25s ease;
+    /* 绿 → 深绿 → 黄 → 橙 → 红，与后端 8000 字上限一致 */
+    background: linear-gradient(90deg, #22c55e 0%, #65a30d 20%, #ca8a04 50%, #ea580c 75%, #dc2626 100%);
+}
+.context-length-text {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+.context-length-warn {
+    font-size: 0.68rem;
+    color: #f87171;
+    white-space: nowrap;
+    animation: context-warn-pulse 1.5s ease-in-out infinite;
+}
+@keyframes context-warn-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+}
+
 .model-info {
     display: flex;
     align-items: center;
@@ -646,10 +709,11 @@ body {
     padding: 20px 24px 24px;
     background: var(--chat-bg);
     border-top: 1px solid var(--border);
-    max-width: 900px;
+    max-width: 1040px;
     margin: 0 auto;
     width: 100%;
     z-index: 10;
+    overflow: visible; /* Live2D 气泡在轨道上方，避免被裁掉 */
 }
 
 /* 停止按钮栏：悬浮在输入框上方居中 */
@@ -1369,7 +1433,8 @@ body.mode-plan .knob-halo {
     color: var(--text-muted);
     transition: color 0.4s ease, text-shadow 0.4s ease;
     z-index: 1;
-    pointer-events: none; /* 点击穿透给 container */
+    pointer-events: auto; /* 可点击，点哪滑哪 */
+    cursor: pointer;
 }
 
 /* 高亮当前模式文字 */
@@ -2050,9 +2115,28 @@ body.mode-plan .knob-halo {
     gap: 8px;
     overflow-y: auto;
     flex-shrink: 0;
+    position: relative;
+}
+
+/* 滑动阴影指示条：与 plan/pro/fast 切换一致的丝滑效果 */
+.settings-tab-slider {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    height: 44px;
+    top: 16px;
+    border-radius: var(--radius-md);
+    background: rgba(102, 126, 234, 0.15);
+    border: 1px solid rgba(102, 126, 234, 0.25);
+    pointer-events: none;
+    z-index: 0;
+    transition: top 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+    box-shadow: 0 2px 12px rgba(102, 126, 234, 0.12);
 }
 
 .settings-tab-btn {
+    position: relative;
+    z-index: 1;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -2075,9 +2159,8 @@ body.mode-plan .knob-halo {
 }
 
 .settings-tab-btn.active {
-    background: rgba(102, 126, 234, 0.15);
     color: #c4b5fd;
-    border-color: rgba(102, 126, 234, 0.3);
+    border-color: transparent;
     font-weight: 600;
 }
 
@@ -2176,6 +2259,193 @@ body.mode-plan .knob-halo {
     gap: 8px;
     width: 100%;
     margin-top: 8px;
+}
+
+/* 飞书开关：滑动开关，关=左+红，开=右+绿 */
+.feishu-toggle-label {
+    display: block;
+    margin-bottom: 10px;
+    font-size: 0.9rem;
+    color: var(--text-muted);
+    font-weight: 500;
+}
+.feishu-toggle-wrap {
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+.feishu-toggle-input {
+    position: absolute;
+    width: 0;
+    height: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+.feishu-toggle-track {
+    position: relative;
+    width: 52px;
+    height: 28px;
+    border-radius: 14px;
+    background: rgba(239, 68, 68, 0.4);
+    border: 1px solid rgba(239, 68, 68, 0.5);
+    transition: background 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.35s ease, box-shadow 0.35s ease;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+.feishu-toggle-wrap[aria-checked="true"] .feishu-toggle-track {
+    background: rgba(34, 197, 94, 0.5);
+    border-color: rgba(34, 197, 94, 0.6);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.15), 0 0 12px rgba(34, 197, 94, 0.2);
+}
+.feishu-toggle-knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: linear-gradient(145deg, #fef2f2, #fecaca);
+    border: 1px solid rgba(239, 68, 68, 0.4);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
+}
+.feishu-toggle-wrap[aria-checked="true"] .feishu-toggle-knob {
+    transform: translateX(28px);
+    background: linear-gradient(145deg, #dcfce7, #bbf7d0);
+    border-color: rgba(34, 197, 94, 0.5);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2), 0 0 10px rgba(34, 197, 94, 0.3);
+}
+.feishu-toggle-wrap:hover .feishu-toggle-track {
+    border-color: rgba(239, 68, 68, 0.7);
+}
+.feishu-toggle-wrap[aria-checked="true"]:hover .feishu-toggle-track {
+    border-color: rgba(34, 197, 94, 0.8);
+}
+.feishu-toggle-wrap:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+/* Skill 设置版块：卡片 + 展开参数 + 与飞书一致的滑动开关 */
+.settings-section-skills .skill-settings-list {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 12px;
+}
+.skill-settings-card {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.2s ease;
+}
+.skill-settings-card:hover {
+    border-color: rgba(99, 102, 241, 0.35);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
+}
+.skill-settings-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+.skill-settings-card-info {
+    flex: 1;
+    min-width: 0;
+}
+.skill-settings-title {
+    margin: 0 0 6px 0;
+    font-size: 1.05rem;
+    color: var(--text-main);
+    font-weight: 600;
+}
+.skill-settings-fn {
+    margin: 0 0 6px 0;
+}
+.skill-settings-desc {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--text-muted);
+    line-height: 1.45;
+}
+.skill-settings-card .skill-toggle-wrap {
+    flex-shrink: 0;
+    margin-top: 4px;
+}
+.skill-settings-card .skill-toggle-wrap:active .feishu-toggle-knob {
+    transform: scale(0.94);
+}
+.skill-settings-card .skill-toggle-wrap[aria-checked="true"]:active .feishu-toggle-knob {
+    transform: translateX(28px) scale(0.94);
+}
+.skill-expand-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    margin-top: 14px;
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--glass-border);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-main);
+    font-size: 0.9rem;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.15s ease;
+}
+.skill-expand-btn:hover {
+    background: rgba(99, 102, 241, 0.12);
+    border-color: rgba(99, 102, 241, 0.35);
+    color: var(--primary);
+}
+.skill-expand-btn:active {
+    transform: scale(0.98);
+}
+.skill-expand-btn .skill-chevron {
+    transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+    font-size: 0.75rem;
+    opacity: 0.8;
+}
+.skill-expand-btn.open .skill-chevron {
+    transform: rotate(180deg);
+}
+.skill-config-drawer {
+    display: none;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--glass-border);
+    animation: skillDrawerIn 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.skill-config-drawer.open {
+    display: block;
+}
+@keyframes skillDrawerIn {
+    from {
+        opacity: 0;
+        transform: translateY(-6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+.skill-config-row input[type="text"] {
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.skill-config-row input[type="text"]:focus {
+    border-color: rgba(99, 102, 241, 0.55);
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+}
+.skill-save-btn {
+    width: 100%;
+    margin-top: 16px;
+}
+.skill-loading-hint {
+    text-align: center;
+    padding: 12px;
 }
 
 /* API 配置未完成时全屏提示 */
@@ -2476,4 +2746,207 @@ body.mode-plan .knob-halo {
 .attach-btn:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
+}
+
+/* —— 聊天内文件富媒体预览（图片 / PDF / 视频 / Office / 通用卡片）—— */
+.file-preview-rich {
+    margin: 12px 0;
+    max-width: 100%;
+}
+.file-preview-rich:first-child {
+    margin-top: 0;
+}
+
+.file-preview-image-frame {
+    position: relative;
+    width: 100%;
+    max-width: 420px;
+    max-height: 280px;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid var(--border);
+}
+.file-preview-rich--image .file-preview-image-frame img {
+    width: 100%;
+    height: 280px;
+    object-fit: cover;
+    display: block;
+}
+.file-preview-skeleton {
+    min-height: 120px;
+    background: linear-gradient(
+        110deg,
+        rgba(255, 255, 255, 0.04) 0%,
+        rgba(255, 255, 255, 0.09) 40%,
+        rgba(255, 255, 255, 0.04) 80%
+    );
+    background-size: 200% 100%;
+    animation: file-preview-shimmer 1.2s ease-in-out infinite;
+}
+@keyframes file-preview-shimmer {
+    0% { background-position: 100% 0; }
+    100% { background-position: -100% 0; }
+}
+.file-preview-image-frame:not(.file-preview-skeleton) {
+    animation: none;
+    background: rgba(0, 0, 0, 0.2);
+}
+.file-preview-broken {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100px;
+    padding: 16px;
+}
+.file-preview-broken-text {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    text-align: center;
+}
+
+.file-preview-iframe {
+    width: 100%;
+    max-width: 640px;
+    min-height: 360px;
+    border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid var(--border);
+}
+.file-preview-iframe--pdf {
+    min-height: 480px;
+}
+.file-preview-iframe--office {
+    min-height: 420px;
+}
+
+.file-preview-video {
+    width: 100%;
+    max-width: 560px;
+    max-height: 320px;
+    border-radius: var(--radius-sm);
+    background: #000;
+    border: 1px solid var(--border);
+}
+
+.file-preview-hint {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    margin: 8px 0 0 0;
+    line-height: 1.45;
+}
+.file-preview-hint--warn {
+    color: #fbbf24;
+    margin-bottom: 6px;
+}
+.file-preview-hint--muted {
+    font-size: 0.78rem;
+    opacity: 0.92;
+}
+.file-preview-hint--muted code {
+    font-size: 0.85em;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--surface-elevated, rgba(255, 255, 255, 0.06));
+}
+
+.file-preview-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    margin-top: 8px;
+}
+.file-preview-actions .file-preview-download {
+    font-size: 0.88rem;
+    color: #a5b4fc;
+    text-decoration: none;
+    opacity: 0.95;
+}
+.file-preview-actions .file-preview-download:hover {
+    text-decoration: underline;
+    opacity: 1;
+}
+
+.file-preview-card {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    max-width: 420px;
+    padding: 14px 16px;
+    border-radius: var(--radius-md);
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--border);
+    transition: var(--transition);
+}
+.file-preview-card:hover {
+    border-color: rgba(102, 126, 234, 0.45);
+    background: rgba(102, 126, 234, 0.08);
+}
+.file-preview-card-icon {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    font-size: 1.35rem;
+}
+.file-preview-card--word .file-preview-card-icon {
+    background: rgba(43, 87, 154, 0.35);
+    color: #93c5fd;
+}
+.file-preview-card--excel .file-preview-card-icon {
+    background: rgba(33, 115, 70, 0.35);
+    color: #86efac;
+}
+.file-preview-card--ppt .file-preview-card-icon {
+    background: rgba(180, 83, 9, 0.35);
+    color: #fdba74;
+}
+.file-preview-card--pdf .file-preview-card-icon {
+    background: rgba(185, 28, 28, 0.3);
+    color: #fca5a5;
+}
+.file-preview-card--archive .file-preview-card-icon {
+    background: rgba(113, 113, 122, 0.35);
+    color: #d4d4d8;
+}
+.file-preview-card--code .file-preview-card-icon {
+    background: rgba(59, 130, 246, 0.2);
+    color: #7dd3fc;
+}
+.file-preview-card--video .file-preview-card-icon,
+.file-preview-card--image .file-preview-card-icon {
+    background: rgba(99, 102, 241, 0.25);
+    color: #c4b5fd;
+}
+.file-preview-card--generic .file-preview-card-icon {
+    background: rgba(148, 163, 184, 0.2);
+    color: #cbd5e1;
+}
+.file-preview-card-body {
+    flex: 1;
+    min-width: 0;
+}
+.file-preview-card-name {
+    font-weight: 600;
+    font-size: 0.95rem;
+    word-break: break-all;
+    line-height: 1.35;
+}
+.file-preview-card-meta {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+.file-preview-card-ext {
+    font-weight: 500;
+    letter-spacing: 0.02em;
+}
+.file-preview-card-hit {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
 }

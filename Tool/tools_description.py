@@ -6,6 +6,7 @@ from sub_agents.campus_info import campus_info
 from sub_agents.student_service import student_service
 from sub_agents.web_browse import web_browse
 from sub_agents.doc_assistant import doc_assistant
+from sub_agents.diagram_agent import diagram_agent
 
 # 通用工具的函数 schema，供主循环调用
 general_tools = [
@@ -146,6 +147,7 @@ sub_agent_schemas = [
     student_service["sub_agent_schema"],
     web_browse["sub_agent_schema"],
     doc_assistant["sub_agent_schema"],
+    diagram_agent["sub_agent_schema"],
 ]
 
 tools_description = general_tools + sub_agent_schemas

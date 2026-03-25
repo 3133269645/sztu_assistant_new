@@ -8,7 +8,7 @@
 |--------------|------|
 | 多智能体协同 | 主 Agent（浪子）做意图识别与任务分解，按场景路由到校园信息、学生教务、网页浏览、文档助手等子 Agent。 |
 | 多工具       | Google 搜索、图片识别、Python 执行、Shell（项目根下）、pip 安装、工作区目录树等。 |
-| RAG 知识库   | 对话内容经分类与摘要写入知识库；检索为向量 + BM25 + RRF，支持查询改写。 |
+| RAG 知识库   | 对话内容经分类与摘要写入知识库；检索为向量召回候选后对候选 BM25 重排。 |
 | 多模态       | 文本、语音转写、图片理解；Web 支持会话、个人资料、文件上传、流式输出与停止生成。 |
 
 ## 系统架构
@@ -43,7 +43,6 @@ sztu_new/
 │   ├── user_input_intention_classify.py   # 用户意图分类
 │   ├── Knowledge_base_factor_selection_prompt.py  # 知识库分类（School/Personal/Other）
 │   ├── Knowledge_base_summary_prompt.py  # 知识库摘要
-│   ├── Query_rewrite_prompt.py # 查询改写
 │   ├── Query_recommend.py      # 推荐追问
 │   ├── Plan_generate_prompt.py # 计划生成与重规划
 │   └── Browser_agent_prompt.py # 浏览器子 Agent 决策提示词
@@ -59,7 +58,7 @@ sztu_new/
 ├── rag/                       # 知识库 RAG：存储、分块、检索与 Re-ranking
 │   ├── knowledge_store.py     # JSONL 存储、Question/Answer/Keywords 解析
 │   ├── knowledge_chunker.py   # 语义分块与元数据
-│   └── search_knowledge_base.py  # Chroma + BM25 + RRF + Re-ranking
+│   └── search_knowledge_base.py  # Chroma 向量召回 + 候选上 BM25 重排
 ├── sub_agents/
 │   ├── campus_info/           # 校园公共信息：技大焦点新闻、一卡通、图书馆
 │   │   ├── __init__.py        # 子 Agent 注册（name、description、prompt、tools、function_registry）
@@ -202,9 +201,9 @@ python web/server.py
 ## 知识库与 RAG
 
 1. **写入**：每轮对话结束后，主流程根据助手回复做**分类**（School/Personal/Other）与**摘要**，解析为 Question/Answer/Keywords 后写入 `data/knowledge.jsonl`，并增量更新向量索引（Chroma 与内存 BM25）。
-2. **检索**：对用户输入做**意图分类**与**查询改写**（结合历史），在对应知识库内做**向量（Chroma）+ BM25** 混合检索、RRF 融合，再经 **Re-ranking**（如 bge-reranker）取 top_k 注入主 Prompt。
-3. **索引**：启动时调用 `load_and_index_all()` 从 Chroma 持久化加载或从 JSONL + 旧版 `.txt` 构建/更新索引；若存在 `data/School.txt` 等旧文件且 Chroma 为空，会自动迁移一次到 Chroma。
-4. **配置**：`Config.config` 中可配置 `CHROMA_PERSIST_DIR`、`ENABLE_RERANKER`、`RERANK_TOP_N`、`RECALL_TOP_K`。
+2. **检索**：对用户输入做**意图分类**后，用**原问句**在对应类别内做**向量（Chroma）召回**若干候选，再仅对候选做 **BM25 重排**，取 top_k 注入主 Prompt。
+3. **索引**：首次检索或写入前构建索引；从 Chroma 持久化或从 JSONL + 旧版 `.txt` 加载/构建；若存在 `data/School.txt` 等旧文件且 Chroma 为空，会自动迁移一次到 Chroma。
+4. **配置**：`Config.config` / Web 覆盖项含 `CHROMA_PERSIST_DIR`、`RECALL_TOP_K`（向量召回条数）、`KNOWLEDGE_TOP_K`（重排后注入条数）。
 
 ---
 

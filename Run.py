@@ -3,12 +3,15 @@
 # =============================================================================
 
 import json
+import re
+import copy
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional
 import os
 import datetime
 from openai import OpenAI
+from Config import config as config_module
 from Config.config import MAX_WORKERS, JIAODIAN_START_PAGE, load_overrides
 from Config.api_key_config import (
     get_main_client,
@@ -17,6 +20,7 @@ from Config.api_key_config import (
     get_main_config,
     get_fast_config,
     get_simple_config,
+    get_public_app_base_url,
 )
 from Logs.logs import setup_logging, init_app_logging
 
@@ -29,7 +33,7 @@ from Tool.python_code import execute_python_code
 from Tool.run_cmd import run_cmd, get_workspace_folder_tree
 from Tool.run_pip import run_pip
 from Tool.tools_description import tools_description
-from rag.search_knowledge_base import load_and_index_all, search_knowledge_base, add_item_to_index
+from rag.search_knowledge_base import search_knowledge_base, add_item_to_index
 from Tool.content_summarizer import summarize_dialogue
 from rag.knowledge_store import parse_summary_to_qa, add_item as store_add_item
 from profile.profile_manager import get_profile_text, get_profile_dict
@@ -37,8 +41,10 @@ from sub_agents.campus_info import campus_info
 from sub_agents.student_service import student_service
 from sub_agents.web_browse import web_browse
 from sub_agents.doc_assistant import doc_assistant
+from sub_agents.diagram_agent import diagram_agent
 from sub_agents.campus_info.scripty_jiaodian import run_sztu_news_spider_incremental
 from prompt.Master_prompt import master_prompt
+from skill.active import get_master_skill_bundle
 from prompt.Fast_prompt import fast_prompt
 from plan_constructor.ask_user import need_user_input_sentinel, execute_ask_user
 from plan_constructor.tool_description import plan_constructor_tools
@@ -58,11 +64,19 @@ from General_functions.utils import (
     build_profile_info,
     log_execution_summary,
 )
+from web_session.topics import (
+    append_assistant_for_topic,
+    append_user_for_topic,
+    resolve_web_session_topic_id,
+    topic_openai_history,
+)
 
 logger = setup_logging()
 
-# 启动时预加载知识库索引，供后续检索使用
-load_and_index_all()
+# 命令行交互：按话题写入 data/web_session_topics/<hash>.json，与 Web 端逻辑一致
+CLI_TOPIC_SESSION_ID = "cli_local"
+
+# 知识库索引在首次检索/写入时由 rag.search_knowledge_base.ensure_knowledge_index_loaded() 构建，避免启动阻塞
 
 # 通用工具注册表：主循环中可直接调用的工具（搜索、OCR、执行代码等）
 TOOL_FUNCTIONS = {
@@ -80,6 +94,7 @@ sub_agents_map = {
     student_service["name"]: student_service,
     web_browse["name"]: web_browse,
     doc_assistant["name"]: doc_assistant,
+    diagram_agent["name"]: diagram_agent,
 }
 
 def build_sub_agents_info() -> str:
@@ -102,6 +117,26 @@ def call_openai_simple(messages: List[Dict[str, Any]]):
     )
 
 
+def _sanitize_tool_name(name: str) -> str:
+    """将工具名规范为 API 允许的字符：仅 [a-zA-Z0-9_.-]。"""
+    if not name or not isinstance(name, str):
+        return name
+    return re.sub(r"[^a-zA-Z0-9_.-]", "_", name)
+
+
+def _sanitize_tools_for_api(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """深拷贝 tools 并将每个 function.name 规范为 API 允许格式，避免 400 invalid tools[].name。"""
+    out = []
+    for t in tools:
+        t = copy.deepcopy(t)
+        if isinstance(t, dict) and t.get("type") == "function" and "function" in t:
+            fn = t["function"]
+            if isinstance(fn, dict) and "name" in fn:
+                fn["name"] = _sanitize_tool_name(fn["name"])
+        out.append(t)
+    return out
+
+
 def call_openai_simple_with_tools(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]]):
     """与 call_openai_simple 同 client，但携带 tools，用于 plan/replan 中 ask_user。"""
     c = get_simple_client()
@@ -111,7 +146,7 @@ def call_openai_simple_with_tools(messages: List[Dict[str, Any]], tools: List[Di
     return c.chat.completions.create(
         model=cfg["model"],
         messages=messages,
-        tools=tools,
+        tools=_sanitize_tools_for_api(tools),
         tool_choice="auto",
     )
 
@@ -137,14 +172,34 @@ def call_openai(messages: List[Dict[str, Any]]):
     return c.chat.completions.create(
         model=cfg["model"],
         messages=messages,
-        tools=tools_description,
+        tools=_sanitize_tools_for_api(tools_description),
+        tool_choice="auto",
+    )
+
+
+def _master_tools_with_skills() -> List[Dict[str, Any]]:
+    """通用工具 + 子 Agent + Skill 入口（不含 Plan 的 ask_user）；Skill 受网页开关过滤。"""
+    skill_tools, _, _ = get_master_skill_bundle()
+    return list(tools_description) + list(skill_tools)
+
+
+def call_openai_master_dynamic(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]]):
+    """Master 主循环用：使用调用方传入的 tools 列表（已含 Skill 入口或 Skill 内工具）。"""
+    c = get_main_client()
+    cfg = get_main_config()
+    if not c or not cfg.get("model"):
+        raise RuntimeError("未配置主模式 API（请在设置中完成 API 配置）")
+    return c.chat.completions.create(
+        model=cfg["model"],
+        messages=messages,
+        tools=_sanitize_tools_for_api(tools),
         tool_choice="auto",
     )
 
 
 def _tools_for_plan_step() -> List[Dict[str, Any]]:
     """Plan 单步执行时使用的工具：Master 工具 + ask_user，便于步骤执行中需要用户补充时通过 function call 伪打断。"""
-    return tools_description + plan_constructor_tools()
+    return _master_tools_with_skills() + plan_constructor_tools()
 
 
 def call_openai_plan_step(messages: List[Dict[str, Any]]):
@@ -156,7 +211,7 @@ def call_openai_plan_step(messages: List[Dict[str, Any]]):
     return c.chat.completions.create(
         model=cfg["model"],
         messages=messages,
-        tools=_tools_for_plan_step(),
+        tools=_sanitize_tools_for_api(_tools_for_plan_step()),
         tool_choice="auto",
     )
 
@@ -247,7 +302,9 @@ def run_sub_agent(agent_name: str, agent_config: dict, user_message: str, histor
     time_info = build_time_info(user_profile)
 
     # 若为教务类子 Agent，将用户个人信息与时间信息注入 system prompt
-    agent_prompt = agent_config["prompt"]
+    agent_prompt = (agent_config["prompt"] or "").replace(
+        "__PUBLIC_APP_BASE_URL__", get_public_app_base_url()
+    )
     if user_profile and agent_name == "student_service":
         agent_prompt = agent_prompt + build_profile_info(user_profile) + time_info
     else:
@@ -324,6 +381,31 @@ def execute_tool_call(tool_call) -> Dict[str, Any]:
     }
 
 
+def execute_skill_tool_call(tool_call, registry: Dict[str, Any]) -> Dict[str, Any]:
+    """执行当前 Skill 上下文中的工具（仅 function_registry 内）。"""
+    function_name = tool_call.function.name
+    raw_arguments = tool_call.function.arguments or "{}"
+    function_args = json.loads(raw_arguments)
+    func = registry.get(function_name)
+    logger.info("• 调用 Skill 内工具: %s", function_name)
+    logger.info("• 参数: %s", function_args)
+    if not func:
+        payload = {"success": False, "error": f"未知 Skill 工具: {function_name}"}
+        return {
+            "role": "tool",
+            "tool_call_id": tool_call.id,
+            "content": json.dumps(payload, ensure_ascii=False),
+        }
+    result_data = func(**function_args)
+    result_payload = {"success": True, "data": result_data}
+    logger.info("• Skill 工具结果: %s", str(result_payload)[:200])
+    return {
+        "role": "tool",
+        "tool_call_id": tool_call.id,
+        "content": json.dumps(result_payload, ensure_ascii=False),
+    }
+
+
 def _tool_calls_to_dicts(tool_calls) -> List[Dict[str, Any]]:
     """将 API 返回的 tool_calls 转为可 JSON 序列化的 list of dict，便于存入 sentinel 并续传。"""
     out = []
@@ -372,11 +454,17 @@ def _run_master_iterations(
         message = list(resume_messages)
 
     user_profile_dict = get_profile_dict()
-    api_call = call_openai_plan_step if allow_ask_user else call_openai
+    _, skills_map_active, _ = get_master_skill_bundle()
+    plan_suffix = copy.deepcopy(plan_constructor_tools()) if allow_ask_user else []
+    base_master_tools = copy.deepcopy(list(_master_tools_with_skills()) + plan_suffix)
+    current_tools = base_master_tools
+    skill_active = False
+    current_skill_registry: Dict[str, Any] = {}
+
     for iteration in range(1, max_iterations + 1):
         logger.info("• 第 %s 轮迭代:", iteration)
         _emit("iteration", iteration)
-        response = api_call(message)
+        response = call_openai_master_dynamic(message, current_tools)
         assistant_msg = response.choices[0].message
         tool_calls_raw = assistant_msg.tool_calls or []
         tool_calls_dicts = _tool_calls_to_dicts(tool_calls_raw)
@@ -419,8 +507,42 @@ def _run_master_iterations(
             return raw if isinstance(raw, str) else json.dumps(raw)
 
         logger.info("• 调用请求: %s 个", len(tool_calls_raw))
-        agent_calls = [tc for tc in tool_calls_raw if _tc_name(tc) in sub_agents_map]
-        tool_only_calls = [tc for tc in tool_calls_raw if _tc_name(tc) in TOOL_FUNCTIONS]
+        skill_entry_calls: List[Any] = []
+        agent_calls: List[Any] = []
+        tool_only_calls: List[Any] = []
+        skill_leaf_calls: List[Any] = []
+        unknown_calls: List[Any] = []
+        for tc in tool_calls_raw:
+            n = _tc_name(tc)
+            if n in skills_map_active:
+                skill_entry_calls.append(tc)
+            elif skill_active and n in current_skill_registry:
+                skill_leaf_calls.append(tc)
+            elif not skill_active and n in sub_agents_map:
+                agent_calls.append(tc)
+            elif not skill_active and n in TOOL_FUNCTIONS:
+                tool_only_calls.append(tc)
+            else:
+                unknown_calls.append(tc)
+
+        for tc in skill_entry_calls:
+            conf = skills_map_active[_tc_name(tc)]
+            rp = conf.get("return_prompt")
+            try:
+                prompt_text = rp() if callable(rp) else str(rp)
+            except Exception as e:
+                prompt_text = f"(Skill 提示词加载失败: {e})"
+            logger.info("• 激活 Skill，返回专用提示词: %s", _tc_name(tc))
+            _emit("skill", _tc_name(tc), "skill_entry")
+            message.append({
+                "role": "tool",
+                "tool_call_id": _tc_id(tc),
+                "content": prompt_text,
+            })
+            skill_active = True
+            current_skill_registry = conf["function_registry"]
+            current_tools = copy.deepcopy(conf["tools"]) + copy.deepcopy(plan_suffix)
+
         for tc in agent_calls:
             agent_name = _tc_name(tc)
             agent_args = json.loads(_tc_args(tc))
@@ -452,9 +574,44 @@ def _run_master_iterations(
                     _emit("tool_result", _tc_name(tc), tool_message.get("content", ""))
                     message.append(tool_message)
 
+        if skill_leaf_calls:
+            for tc in skill_leaf_calls:
+                _emit("tool", _tc_name(tc), json.loads(_tc_args(tc)))
+            max_workers_sl = min(MAX_WORKERS, len(skill_leaf_calls)) or 1
+            with ThreadPoolExecutor(max_workers=max_workers_sl) as executor:
+                future_to_tc = {
+                    executor.submit(execute_skill_tool_call, tc, current_skill_registry): tc
+                    for tc in skill_leaf_calls
+                }
+                for future in as_completed(future_to_tc):
+                    tc = future_to_tc[future]
+                    tool_message = future.result()
+                    _emit("tool_result", _tc_name(tc), tool_message.get("content", ""))
+                    message.append(tool_message)
+
+        for tc in unknown_calls:
+            err = json.dumps(
+                {"success": False, "error": f"当前上下文不可用工具: {_tc_name(tc)}"},
+                ensure_ascii=False,
+            )
+            logger.warning("• 无法路由的工具调用: %s", _tc_name(tc))
+            message.append({
+                "role": "tool",
+                "tool_call_id": _tc_id(tc),
+                "content": err,
+            })
+
     logger.info("• 达到最大迭代次数 (%s)，请求最终回答。", max_iterations)
-    message.append({"role": "user", "content": "请基于以上工具调用结果，为用户提供准确、完整的回答。"})
-    final_response = (call_openai_plan_step if allow_ask_user else call_openai)(message)
+    _pub = get_public_app_base_url()
+    message.append({
+        "role": "user",
+        "content": (
+            "请基于以上工具调用结果，为用户提供准确、完整的回答。"
+            "凡涉及用户可下载的文件，必须使用 `<file>完整URL</file>`，且 URL 须含 http(s):// 与主机名，"
+            f"格式：`{_pub}/api/download?file_path=` + 经 URL 编码的项目内完整相对路径（从项目根起、含目录，勿只写文件名）。"
+        ),
+    })
+    final_response = call_openai_master_dynamic(message, current_tools)
     return ((final_response.choices[0].message.content or "").strip(), None)
 
 
@@ -555,6 +712,7 @@ def run_master_agent(
 
     if history is None:
         history = []
+    public_base_url = get_public_app_base_url()
     start_time = time.time()
     total_prompt_tokens = 0
     total_completion_tokens = 0
@@ -599,9 +757,10 @@ def run_master_agent(
         user_intention = (raw_intent or "Other").strip().rstrip(".")
         _emit("intent", user_intention)
 
-        # 根据意图与历史检索知识库，取 top_k 条
+        # 根据意图与历史检索知识库，取 top_k 条（embedding + 向量召回 + BM25 重排候选）
         logger.info("• 意图分类: %s", user_intention)
-        knowledge_list = search_knowledge_base(user_input, history=history, intent=user_intention, top_k=3)
+        logger.info("• 开始知识库检索（若长时间停在此处，多为 embedding API 慢/无响应）")
+        knowledge_list = search_knowledge_base(user_input, history=history, intent=user_intention, top_k=config_module.KNOWLEDGE_TOP_K)
         logger.info("• 知识库内容: %s", knowledge_list)
         knowledge_text = "\n".join([item['content'] for item in knowledge_list]) if knowledge_list else "未找到相关知识内容"
         # 供前端折叠展示：每条含 content, score, chunk_index, chunk_id（均为可序列化类型）
@@ -623,6 +782,7 @@ def run_master_agent(
                     knowledge=knowledge_text,
                     current_time=current_time.strftime("%Y-%m-%d %H:%M:%S"),
                     user_profile=user_profile_text,
+                    public_base_url=public_base_url,
                 )},
                 {"role": "user", "content": user_input},
             ]
@@ -658,6 +818,7 @@ def run_master_agent(
             master_prompt=master_prompt,
             format_history=format_history,
             logger=logger,
+            public_base_url=public_base_url,
         )
         # 续传：用户已回复 ask_user，继续同一轮规划/执行
         if plan_pending_ask and plan_user_reply is not None:
@@ -851,7 +1012,9 @@ def run_master_agent(
             current_time=current_time.strftime("%Y-%m-%d %H:%M:%S"),
             user_profile=user_profile_text,
             sub_agents_info=sub_agents_info,
+            skills_info=get_master_skill_bundle()[2],
             allowed_workspace_dirs=allowed_workspace_dirs,
+            public_base_url=public_base_url,
         )},
         {"role": "user", "content": user_input},
     ]
@@ -872,8 +1035,6 @@ def main() -> None:
     print("正在更新数据库，请稍等")
     run_sztu_news_spider_incremental(start_page=JIAODIAN_START_PAGE)
 
-    history: List[Dict[str, Any]] = []
-    max_history = 5
     index = 1
 
     while True:
@@ -892,19 +1053,16 @@ def main() -> None:
 
         logger.info("• 正在测试 %s: %s", index, query)
 
-        history.append({"role": "user", "content": query})
-
-        result = run_master_agent(query, history=history, max_iterations=8)
+        topic_id, _ = resolve_web_session_topic_id(query, CLI_TOPIC_SESSION_ID)
+        agent_hist = topic_openai_history(CLI_TOPIC_SESSION_ID, topic_id)
+        result = run_master_agent(query, history=agent_hist, max_iterations=8)
         print(result)
 
-        history.append({"role": "assistant", "content": result})
+        append_user_for_topic(CLI_TOPIC_SESSION_ID, topic_id, query)
+        if (result or "").strip():
+            append_assistant_for_topic(CLI_TOPIC_SESSION_ID, topic_id, result)
 
         write_to_knowledge_base(query, result)
-
-        while len(history) > max_history:
-            history.pop(0)
-            history.pop(0)
-            logger.debug("历史对话超出 %d 条，已删除最旧的对话对。", max_history)
 
         logger.info("• 最终结果:\n%s", result)
         logger.info("==" * 60)

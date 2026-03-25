@@ -12,8 +12,6 @@
     "captured_content"
   ],
   "CHROMA_PERSIST_DIR": "data/chroma",
-  "ENABLE_RERANKER": true,
-  "RERANK_TOP_N": 3,
-  "RECALL_TOP_K": 25,
-  "RERANKER_MODEL": "BAAI/bge-reranker-v2-m3"
+  "RECALL_TOP_K": 12,
+  "KNOWLEDGE_TOP_K": 3
 }

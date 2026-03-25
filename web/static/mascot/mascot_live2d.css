@@ -1,0 +1,91 @@
+/* Live2D 看板娘：输入区右侧竖条；气泡在人物上方，不挡脸。布局结构见 index.html .chat-input-body */
+
+.chat-input-body {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-end;
+    gap: 10px;
+    width: 100%;
+    overflow: visible; /* 气泡在轨道上方，避免被裁切 */
+}
+
+.chat-input-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.chat-mascot-rail {
+    position: relative;
+    flex: 0 0 auto;
+    width: 208px;
+    min-width: 188px;
+    height: 256px;
+    margin: 0;
+    border: none;
+    background: transparent;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 6;
+    align-self: flex-end;
+}
+
+.chat-mascot-live2d-wrap {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    /* 在轨道内略靠右，避免贴左边留白 */
+    transform: translateX(calc(-50% + 16px));
+    z-index: 2;
+    pointer-events: auto;
+    line-height: 0;
+    cursor: pointer;
+}
+
+.chat-mascot-live2d-wrap .chat-mascot-live2d-canvas {
+    display: block;
+    vertical-align: top;
+}
+
+/* 气泡整段叠在轨道顶边之上，不压脸部 */
+.chat-mascot-bubble {
+    position: absolute;
+    left: 50%;
+    top: auto;
+    bottom: 100%;
+    margin-bottom: 10px;
+    z-index: 3;
+    max-width: 240px;
+    padding: 7px 12px;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    color: var(--text-primary, #e2e8f0);
+    text-align: center;
+    background: rgba(30, 32, 48, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+    opacity: 0;
+    transform: translateX(calc(-50% + 16px)) translateY(10px);
+    transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1), transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+}
+
+.chat-mascot-bubble--show {
+    opacity: 1;
+    transform: translateX(calc(-50% + 16px)) translateY(0);
+}
+
+@media (max-width: 720px) {
+    .chat-input-body {
+        flex-direction: column-reverse;
+        align-items: stretch;
+    }
+
+    .chat-mascot-rail {
+        width: 100%;
+        min-width: 0;
+        max-width: 280px;
+        height: 220px;
+        margin: 0 auto;
+    }
+}
