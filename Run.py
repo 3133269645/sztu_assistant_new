@@ -23,6 +23,7 @@ from Config.api_key_config import (
     get_public_app_base_url,
 )
 from Logs.logs import setup_logging, init_app_logging
+from token_consume import token_tracker
 
 # 初始化应用级日志，使各子模块的 logger 也能输出到控制台与 Logs/log/app_*.log
 init_app_logging()
@@ -30,7 +31,7 @@ init_app_logging()
 from Tool.Google_search import google_search
 from Tool.image_ocr import analyze_image
 from Tool.python_code import execute_python_code
-from Tool.run_cmd import run_cmd, get_workspace_folder_tree
+from Tool.run_cmd import run_cmd, get_workspace_folder_tree, get_allowed_workspace_hint_text
 from Tool.run_pip import run_pip
 from Tool.tools_description import tools_description
 from rag.search_knowledge_base import search_knowledge_base, add_item_to_index
@@ -39,9 +40,9 @@ from rag.knowledge_store import parse_summary_to_qa, add_item as store_add_item
 from profile.profile_manager import get_profile_text, get_profile_dict
 from sub_agents.campus_info import campus_info
 from sub_agents.student_service import student_service
-from sub_agents.web_browse import web_browse
 from sub_agents.doc_assistant import doc_assistant
 from sub_agents.diagram_agent import diagram_agent
+from sub_agents.skill_constructor import skill_constructor
 from sub_agents.campus_info.scripty_jiaodian import run_sztu_news_spider_incremental
 from prompt.Master_prompt import master_prompt
 from skill.active import get_master_skill_bundle
@@ -92,9 +93,9 @@ TOOL_FUNCTIONS = {
 sub_agents_map = {
     campus_info["name"]: campus_info,
     student_service["name"]: student_service,
-    web_browse["name"]: web_browse,
     doc_assistant["name"]: doc_assistant,
     diagram_agent["name"]: diagram_agent,
+    skill_constructor["name"]: skill_constructor,
 }
 
 def build_sub_agents_info() -> str:
@@ -111,10 +112,12 @@ def call_openai_simple(messages: List[Dict[str, Any]]):
     cfg = get_simple_config()
     if not c or not cfg.get("model"):
         raise RuntimeError("未配置简单任务 API（请在设置中完成 API 配置）")
-    return c.chat.completions.create(
+    resp = c.chat.completions.create(
         model=cfg["model"],
         messages=messages,
     )
+    token_tracker.record("Run.call_openai_simple", resp)
+    return resp
 
 
 def _sanitize_tool_name(name: str) -> str:
@@ -143,12 +146,14 @@ def call_openai_simple_with_tools(messages: List[Dict[str, Any]], tools: List[Di
     cfg = get_simple_config()
     if not c or not cfg.get("model"):
         raise RuntimeError("未配置简单任务 API（请在设置中完成 API 配置）")
-    return c.chat.completions.create(
+    resp = c.chat.completions.create(
         model=cfg["model"],
         messages=messages,
         tools=_sanitize_tools_for_api(tools),
         tool_choice="auto",
     )
+    token_tracker.record("Run.call_openai_simple_with_tools", resp)
+    return resp
 
 
 def call_openai_fast(messages: List[Dict[str, Any]]):
@@ -157,10 +162,12 @@ def call_openai_fast(messages: List[Dict[str, Any]]):
     cfg = get_fast_config()
     if not c or not cfg.get("model"):
         raise RuntimeError("未配置 Fast 模式 API（请在设置中完成 API 配置）")
-    return c.chat.completions.create(
+    resp = c.chat.completions.create(
         model=cfg["model"],
         messages=messages,
     )
+    token_tracker.record("Run.call_openai_fast", resp)
+    return resp
 
 
 def call_openai(messages: List[Dict[str, Any]]):
@@ -169,12 +176,14 @@ def call_openai(messages: List[Dict[str, Any]]):
     cfg = get_main_config()
     if not c or not cfg.get("model"):
         raise RuntimeError("未配置主模式 API（请在设置中完成 API 配置）")
-    return c.chat.completions.create(
+    resp = c.chat.completions.create(
         model=cfg["model"],
         messages=messages,
         tools=_sanitize_tools_for_api(tools_description),
         tool_choice="auto",
     )
+    token_tracker.record("Run.call_openai", resp)
+    return resp
 
 
 def _master_tools_with_skills() -> List[Dict[str, Any]]:
@@ -189,12 +198,14 @@ def call_openai_master_dynamic(messages: List[Dict[str, Any]], tools: List[Dict[
     cfg = get_main_config()
     if not c or not cfg.get("model"):
         raise RuntimeError("未配置主模式 API（请在设置中完成 API 配置）")
-    return c.chat.completions.create(
+    resp = c.chat.completions.create(
         model=cfg["model"],
         messages=messages,
         tools=_sanitize_tools_for_api(tools),
         tool_choice="auto",
     )
+    token_tracker.record("Run.call_openai_master_dynamic", resp)
+    return resp
 
 
 def _tools_for_plan_step() -> List[Dict[str, Any]]:
@@ -208,12 +219,14 @@ def call_openai_plan_step(messages: List[Dict[str, Any]]):
     cfg = get_main_config()
     if not c or not cfg.get("model"):
         raise RuntimeError("未配置主模式 API（请在设置中完成 API 配置）")
-    return c.chat.completions.create(
+    resp = c.chat.completions.create(
         model=cfg["model"],
         messages=messages,
         tools=_sanitize_tools_for_api(_tools_for_plan_step()),
         tool_choice="auto",
     )
+    token_tracker.record("Run.call_openai_plan_step", resp)
+    return resp
 
 
 def call_openai_with_tools(messages: List[Dict[str, Any]], tools: List[Dict]):
@@ -228,6 +241,7 @@ def call_openai_with_tools(messages: List[Dict[str, Any]], tools: List[Dict]):
         tools=tools,
         tool_choice="auto",
     )
+    token_tracker.record("Run.call_openai_with_tools", response)
     return response.choices[0].message
 
 
@@ -304,7 +318,7 @@ def run_sub_agent(agent_name: str, agent_config: dict, user_message: str, histor
     # 若为教务类子 Agent，将用户个人信息与时间信息注入 system prompt
     agent_prompt = (agent_config["prompt"] or "").replace(
         "__PUBLIC_APP_BASE_URL__", get_public_app_base_url()
-    )
+    ).replace("__ALLOWED_CMD_DIRS_HINT__", get_allowed_workspace_hint_text())
     if user_profile and agent_name == "student_service":
         agent_prompt = agent_prompt + build_profile_info(user_profile) + time_info
     else:
@@ -377,11 +391,20 @@ def execute_tool_call(tool_call) -> Dict[str, Any]:
     return {
         "role": "tool",
         "tool_call_id": tool_call.id,
-        "content": f"{result_payload}",
+        "content": json.dumps(result_payload, ensure_ascii=False),
     }
 
 
-def execute_skill_tool_call(tool_call, registry: Dict[str, Any]) -> Dict[str, Any]:
+def _is_skill_constructor_inner_tool(name: str) -> bool:
+    """构建 Skill 流水线的内层工具（新旧名并存，便于续传会话）。"""
+    return name in ("submit_skill_build_to_product", "run_skill_constructor")
+
+
+def execute_skill_tool_call(
+    tool_call,
+    registry: Dict[str, Any],
+    on_event: Optional[Any] = None,
+) -> Dict[str, Any]:
     """执行当前 Skill 上下文中的工具（仅 function_registry 内）。"""
     function_name = tool_call.function.name
     raw_arguments = tool_call.function.arguments or "{}"
@@ -396,7 +419,11 @@ def execute_skill_tool_call(tool_call, registry: Dict[str, Any]) -> Dict[str, An
             "tool_call_id": tool_call.id,
             "content": json.dumps(payload, ensure_ascii=False),
         }
-    result_data = func(**function_args)
+    # 流水线内含多轮模型与工具，需把 Master 的 SSE 回调传入以便思考链路展示（与子 Agent 的 skill_tool 一致）
+    if _is_skill_constructor_inner_tool(function_name) and on_event is not None:
+        result_data = func(**function_args, on_event=on_event)
+    else:
+        result_data = func(**function_args)
     result_payload = {"success": True, "data": result_data}
     logger.info("• Skill 工具结果: %s", str(result_payload)[:200])
     return {
@@ -514,10 +541,12 @@ def _run_master_iterations(
         unknown_calls: List[Any] = []
         for tc in tool_calls_raw:
             n = _tc_name(tc)
-            if n in skills_map_active:
-                skill_entry_calls.append(tc)
-            elif skill_active and n in current_skill_registry:
+            # 已进入某 Skill 时须优先匹配「本 Skill 内工具」（如 submit_skill_build_to_product）
+            # 若先判断 skills_map，会反复走「激活 Skill」而不执行 FUNCTION_REGISTRY。
+            if skill_active and n in current_skill_registry:
                 skill_leaf_calls.append(tc)
+            elif n in skills_map_active:
+                skill_entry_calls.append(tc)
             elif not skill_active and n in sub_agents_map:
                 agent_calls.append(tc)
             elif not skill_active and n in TOOL_FUNCTIONS:
@@ -533,7 +562,11 @@ def _run_master_iterations(
             except Exception as e:
                 prompt_text = f"(Skill 提示词加载失败: {e})"
             logger.info("• 激活 Skill，返回专用提示词: %s", _tc_name(tc))
-            _emit("skill", _tc_name(tc), "skill_entry")
+            _emit(
+                "skill",
+                _tc_name(tc),
+                "Skill 入口：已加载本插件专用工具（思考链路后续将展示各步工具调用与结果）",
+            )
             message.append({
                 "role": "tool",
                 "tool_call_id": _tc_id(tc),
@@ -576,18 +609,33 @@ def _run_master_iterations(
 
         if skill_leaf_calls:
             for tc in skill_leaf_calls:
-                _emit("tool", _tc_name(tc), json.loads(_tc_args(tc)))
-            max_workers_sl = min(MAX_WORKERS, len(skill_leaf_calls)) or 1
-            with ThreadPoolExecutor(max_workers=max_workers_sl) as executor:
-                future_to_tc = {
-                    executor.submit(execute_skill_tool_call, tc, current_skill_registry): tc
-                    for tc in skill_leaf_calls
-                }
-                for future in as_completed(future_to_tc):
-                    tc = future_to_tc[future]
-                    tool_message = future.result()
-                    _emit("tool_result", _tc_name(tc), tool_message.get("content", ""))
-                    message.append(tool_message)
+                n = _tc_name(tc)
+                try:
+                    args_obj = json.loads(_tc_args(tc))
+                except Exception:
+                    args_obj = {}
+                # 与「调度子 Agent skill_constructor」一致：多模型流水线走 skill + 内层 skill_tool，而非单层「通用工具」
+                if _is_skill_constructor_inner_tool(n):
+                    raw = (args_obj.get("task") or "").strip()
+                    preview = (raw[:400] + "…") if len(raw) > 400 else raw
+                    _emit("skill", "skill_constructor", preview or "（构建 Skill）")
+                else:
+                    _emit("tool", n, args_obj)
+            # Playwright 同步 API 必须在创建它的同一线程使用；ThreadPoolExecutor 会换线程，触发
+            # "cannot switch to a different thread (which happens to have exited)"（如 browser_automation）。
+            # Skill 内工具改为在当前线程顺序执行。
+            for tc in skill_leaf_calls:
+                tool_message = execute_skill_tool_call(
+                    tc,
+                    current_skill_registry,
+                    _emit if _is_skill_constructor_inner_tool(_tc_name(tc)) else None,
+                )
+                nm = _tc_name(tc)
+                if _is_skill_constructor_inner_tool(nm):
+                    _emit("skill_result", "skill_constructor", tool_message.get("content", ""))
+                else:
+                    _emit("tool_result", nm, tool_message.get("content", ""))
+                message.append(tool_message)
 
         for tc in unknown_calls:
             err = json.dumps(
@@ -607,8 +655,8 @@ def _run_master_iterations(
         "role": "user",
         "content": (
             "请基于以上工具调用结果，为用户提供准确、完整的回答。"
-            "凡涉及用户可下载的文件，必须使用 `<file>完整URL</file>`，且 URL 须含 http(s):// 与主机名，"
-            f"格式：`{_pub}/api/download?file_path=` + 经 URL 编码的项目内完整相对路径（从项目根起、含目录，勿只写文件名）。"
+            "若涉及可下载文件，使用 `<file>完整可访问 URL</file>`；若涉及生成的图片（任意常见图片格式），使用 `<picture>完整可访问 URL</picture>`，规则与 file 相同。"
+            f"本站下载形如 `{_pub}/api/download?file_path=` + 对「相对项目根的真实路径」做 URL 编码。"
         ),
     })
     final_response = call_openai_master_dynamic(message, current_tools)
@@ -635,6 +683,7 @@ def write_to_knowledge_base(user_input: str, assistant_response: str):
                 {"role": "user", "content": user_input},
             ],
         )
+        token_tracker.record("Run.write_to_knowledge_base.classify", response)
     except Exception as e:
         logger.error("知识库分类 API 调用失败: %s", e)
         raise e
@@ -733,11 +782,9 @@ def run_master_agent(
         user_profile_text = ctx.get("user_profile_text") or get_profile_text()
         sub_agents_info = ctx.get("sub_agents_info") or build_sub_agents_info()
         try:
-            from Tool.run_cmd import get_allowed_dirs_for_agent
-            _roots = get_allowed_dirs_for_agent()
-            allowed_workspace_dirs = "项目根目录（sztu_new）及其下所有子目录；不传 work_dir 即从项目根查起、可查整个项目；也可指定子目录如 data、web、static/temp_docs、Config 等。" if _roots else "（未配置）"
+            allowed_workspace_dirs = get_allowed_workspace_hint_text()
         except Exception:
-            allowed_workspace_dirs = "项目根目录及其下所有子目录；不传 work_dir 即项目根；可指定 data、web、static/temp_docs 等。"
+            allowed_workspace_dirs = "项目根及 Web「工具设置」中允许的目录；run_cmd 为通用终端，越界时工具会提示再调整。"
         current_time = datetime.datetime.now()
         logger.info("[Plan] 续传：跳过意图与知识库，直接进入 Plan 续传")
     else:
@@ -799,14 +846,9 @@ def run_master_agent(
         # 动态构建子 Agent 信息并注入主提示词；工作区为项目根及全部子目录，不传 work_dir 即从项目根查起
         sub_agents_info = build_sub_agents_info()
         try:
-            from Tool.run_cmd import get_allowed_dirs_for_agent
-            _roots = get_allowed_dirs_for_agent()
-            if _roots:
-                allowed_workspace_dirs = "项目根目录（sztu_new）及其下所有子目录；不传 work_dir 即从项目根查起、可查整个项目；也可指定子目录如 data、web、static/temp_docs、Config 等。"
-            else:
-                allowed_workspace_dirs = "（未配置）"
+            allowed_workspace_dirs = get_allowed_workspace_hint_text()
         except Exception:
-            allowed_workspace_dirs = "项目根目录及其下所有子目录；不传 work_dir 即项目根；可指定 data、web、static/temp_docs 等。"
+            allowed_workspace_dirs = "项目根及 Web「工具设置」中允许的目录；run_cmd 为通用终端，越界时工具会提示再调整。"
 
     # 执行前分支：Plan 模式 vs Pro 流程
     if mode == "plan" or use_plan_mode:

@@ -1,0 +1,21 @@
+{
+  "status": "success",
+  "message": "PDF generated successfully.",
+  "run_id": "3ec0c45bdece",
+  "run_dir": "outputs/3ec0c45bdece",
+  "relative_path": "outputs/3ec0c45bdece/html_example.pdf",
+  "file_path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\pdf_maker_skill\\outputs\\3ec0c45bdece\\html_example.pdf",
+  "accessible_path": "outputs/3ec0c45bdece/html_example.pdf",
+  "input_type": "html",
+  "output_filename": "html_example.pdf",
+  "final_report_path": "outputs/3ec0c45bdece/final_report.json",
+  "page_size": "A4",
+  "orientation": "landscape",
+  "margins": {
+    "top": 20.0,
+    "right": 20.0,
+    "bottom": 20.0,
+    "left": 20.0
+  },
+  "title": "html_example"
+}

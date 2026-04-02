@@ -1,0 +1,21 @@
+{
+  "status": "success",
+  "message": "PDF generated successfully.",
+  "run_id": "a83a2e1c915c",
+  "run_dir": "outputs/a83a2e1c915c",
+  "relative_path": "outputs/a83a2e1c915c/text_cn_example.pdf",
+  "file_path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\pdf_maker_skill\\outputs\\a83a2e1c915c\\text_cn_example.pdf",
+  "accessible_path": "outputs/a83a2e1c915c/text_cn_example.pdf",
+  "input_type": "text",
+  "output_filename": "text_cn_example.pdf",
+  "final_report_path": "outputs/a83a2e1c915c/final_report.json",
+  "page_size": "A4",
+  "orientation": "portrait",
+  "margins": {
+    "top": 20.0,
+    "right": 20.0,
+    "bottom": 20.0,
+    "left": 20.0
+  },
+  "title": "Chinese Text Example"
+}

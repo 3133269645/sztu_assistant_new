@@ -1,0 +1,2 @@
+{"index": 0, "step": {"action": "take_screenshot", "params": {"mode": "screen", "save_name": "qa_wf.png"}}, "result": {"ok": true, "message": "Screenshot captured.", "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\desktop_automation\\artifacts\\desktop_automation\\screenshots_20260401_144800_139875\\qa_wf.png", "size": {"width": 2240, "height": 1400}, "window_title": null, "mode": "screen"}}
+{"index": 1, "step": {"action": "sleep", "params": {"duration_ms": 10}}, "result": {"ok": true, "message": "Sleep finished.", "duration_ms": 10}}

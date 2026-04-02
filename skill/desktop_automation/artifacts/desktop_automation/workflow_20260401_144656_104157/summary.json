@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "workflow_name": "smoke",
+  "step_results": [
+    {
+      "ok": true,
+      "message": "Screenshot captured.",
+      "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\desktop_automation\\artifacts\\desktop_automation\\screenshots_20260401_144656_188941\\smoke.png",
+      "size": {
+        "width": 2240,
+        "height": 1400
+      },
+      "window_title": null,
+      "mode": "screen"
+    },
+    {
+      "ok": true,
+      "message": "Sleep finished.",
+      "duration_ms": 10
+    }
+  ],
+  "failed_step_index": null,
+  "log_path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\desktop_automation\\artifacts\\desktop_automation\\workflow_20260401_144656_104157\\steps.jsonl",
+  "error_screenshot": null
+}

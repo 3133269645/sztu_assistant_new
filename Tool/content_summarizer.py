@@ -6,6 +6,7 @@ from typing import Optional
 import logging
 from openai import OpenAI
 from prompt.Knowledge_base_summary_prompt import Knowledge_base_summary_prompt
+from token_consume import token_tracker
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,7 @@ def summarize_dialogue(user_question: str, model_response: str, client: OpenAI, 
                 {"role": "user", "content": user_question},
             ],
         )
+        token_tracker.record("Tool.content_summarizer.summarize_dialogue", response)
         summary = response.choices[0].message.content.strip()
         summary = summary.replace("```text", "").replace("```", "").strip()
         logger.info("对话摘要生成成功")

@@ -10,11 +10,18 @@ import os
 import re
 import threading
 import time
-from urllib.parse import parse_qs, unquote, urlparse, urlunparse
+from urllib.parse import unquote, urlparse, urlunparse
 
 import httpx
 
 from Config.api_key_config import get_feishu_config
+from skill.function.file_url import (
+    build_feishu_bare_path_url_regex_fragment,
+    equivalent_download_url_variants,
+    extra_norms_for_local_file,
+    normalize_file_url,
+    ref_to_local_project_file,
+)
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -23,13 +30,24 @@ _log = logging.getLogger("feishu")
 _MAX_UPLOAD_BYTES = 30 * 1024 * 1024
 # 飞书「上传图片」接口单张上限 10MB，超过则改走 im/v1/files + file 消息
 _MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024
+# 飞书 IM 上传（files/images）：不设整体读超时，大文件/弱网慢传不因固定秒数中断；
+# 结束条件仅为：连接失败、HTTP 异常、或响应 JSON 中 code!=0（由各分支记录日志并返回 None）。
+_FEISHU_IM_UPLOAD_TIMEOUT = None
 _FEISHU_IMAGE_SUFFIXES = frozenset(
-    ".jpg .jpeg .png .webp .gif .bmp .ico .tiff .tif .heic".split()
+    ".jpg .jpeg .png .webp .gif .bmp .ico .tiff .tif .heic .jfif .jpe .avif .apng".split()
 )
 
 _token_lock = threading.Lock()
 _cached_token = ""
 _cached_expires = 0.0
+
+# 站内「裸 path」附件扫描：与 skill.function.file_url.PUBLIC_URL_PATH_RULES 同源，避免手写枚举
+_FEISHU_BARE_PATH_RX_INNER = build_feishu_bare_path_url_regex_fragment()
+_FEISHU_PATH_ONLY_PATTERN = (
+    r"(/api/download\?[^\s\)`\"'<>]+|/download\?[^\s\)`\"'<>]+"
+    + (f"|{_FEISHU_BARE_PATH_RX_INNER}" if _FEISHU_BARE_PATH_RX_INNER else "")
+    + r")"
+)
 
 
 def _agent_origin() -> str:
@@ -44,90 +62,6 @@ def _agent_origin() -> str:
 def _web_and_proj_roots() -> tuple[str, str]:
     web = os.path.normpath(os.path.join(_ROOT, "web"))
     return web, os.path.normpath(_ROOT)
-
-
-def _resolve_download_path(file_path: str, web_root: str, proj_root: str) -> str | None:
-    file_path = unquote(file_path.strip()).replace("\\", "/").lstrip("/")
-    if ".." in file_path:
-        return None
-    if file_path.lower().startswith("web/"):
-        file_path = file_path[4:].lstrip("/")
-    web_root = os.path.normpath(web_root)
-    proj_root = os.path.normpath(proj_root)
-    if "/" in file_path:
-        abs_path = os.path.normpath(os.path.join(web_root, file_path))
-        if abs_path.startswith(web_root) and os.path.isfile(abs_path):
-            return abs_path
-        if file_path.startswith("static/temp_docs/") or file_path.startswith("static/temp_images/"):
-            abs_path = os.path.normpath(os.path.join(proj_root, file_path))
-            if abs_path.startswith(proj_root) and os.path.isfile(abs_path):
-                return abs_path
-        # 浏览器 Agent 常在项目根 cwd 下写入 captured_content/，与 web/captured_content 不同
-        if file_path.startswith("captured_content/"):
-            abs_path = os.path.normpath(os.path.join(proj_root, file_path))
-            if abs_path.startswith(proj_root) and os.path.isfile(abs_path):
-                return abs_path
-        return None
-    for root in (web_root, proj_root):
-        for sub in ("static/temp_docs", "static/temp_images"):
-            p = os.path.normpath(os.path.join(root, sub, file_path))
-            if os.path.isfile(p) and (p.startswith(web_root) or p.startswith(proj_root)):
-                return p
-    return None
-
-
-def _normalize_netloc_for_local_agent(netloc: str) -> tuple[str, str]:
-    """将 127.0.0.1 / localhost / ::1 视为同一主机，便于与 agent_chat_url 对齐。"""
-    if not netloc:
-        return "", ""
-    if netloc.startswith("["):
-        end = netloc.find("]")
-        host = netloc[1:end].lower() if end > 0 else netloc.lower()
-        port = netloc[end + 2 :] if end > 0 and len(netloc) > end + 1 and netloc[end + 1] == ":" else ""
-    elif ":" in netloc:
-        host, _, port = netloc.rpartition(":")
-        host = host.lower()
-    else:
-        host, port = netloc.lower(), ""
-    h = host.strip("[]")
-    if h in ("127.0.0.1", "localhost", "::1"):
-        host = "__loopback__"
-    return host, port
-
-
-def _url_to_local_path(url: str, origin: str, web_root: str, proj_root: str) -> str | None:
-    u = url.strip().strip("<>")
-    if u.startswith("/"):
-        pu = urlparse(origin + u)
-    else:
-        pu = urlparse(u)
-    ag = urlparse(origin)
-    if pu.scheme and pu.netloc:
-        a_h, a_p = _normalize_netloc_for_local_agent(pu.netloc)
-        b_h, b_p = _normalize_netloc_for_local_agent(ag.netloc)
-        if (a_h, a_p) != (b_h, b_p):
-            return None
-    path = pu.path or ""
-    q = pu.query
-    if path.rstrip("/").endswith("api/download") or path == "/api/download":
-        fp = (parse_qs(q).get("file_path") or [None])[0]
-        if not fp:
-            return None
-        return _resolve_download_path(fp, web_root, proj_root)
-    if path.startswith("/static/"):
-        return _resolve_download_path(path.lstrip("/"), web_root, proj_root)
-    if pu.scheme in ("http", "https") and pu.netloc == ag.netloc:
-        return _url_to_local_path(path + ("?" + q if q else ""), origin, web_root, proj_root)
-    return None
-
-
-def _ref_to_local_path(ref: str, origin: str, web_root: str, proj_root: str) -> str | None:
-    ref = ref.strip().strip("<>").replace("\\", "/")
-    if not ref:
-        return None
-    if ref.startswith("http://") or ref.startswith("https://") or ref.startswith("/"):
-        return _url_to_local_path(ref, origin, web_root, proj_root)
-    return _resolve_download_path(ref, web_root, proj_root)
 
 
 def _normalize_mermaid_ink_url(url: str) -> str:
@@ -196,21 +130,25 @@ def _pull_mermaid_ink_png(url: str, web_root: str) -> str | None:
 
 
 def _collect_attachment_tokens_ordered(text: str) -> list[dict]:
-    """按出现顺序收集：<file>…</file> 与正文中的 URL（不含已落在 file 标签内的 URL）。"""
-    rx_file = re.compile(r"<file>\s*([\s\S]*?)\s*</file>", re.IGNORECASE)
-    file_spans = [(m.start(), m.end()) for m in rx_file.finditer(text)]
+    """按出现顺序收集：<file>、<picture> 与正文中的 URL（不含已落在上述标签内的 URL）。"""
+    wrapped_spans: list[tuple[int, int]] = []
+    items: list[dict] = []
+    for tag_name, kind in (("file", "file"), ("picture", "picture")):
+        rx_tag = re.compile(
+            rf"<\s*{tag_name}\s*>\s*([\s\S]*?)\s*</\s*{tag_name}\s*>",
+            re.IGNORECASE,
+        )
+        for m in rx_tag.finditer(text):
+            wrapped_spans.append((m.start(), m.end()))
+            inner = (m.group(1) or "").strip()
+            if inner:
+                items.append({"pos": m.start(), "kind": kind, "full": m.group(0), "ref": inner})
 
     def inside(start: int, end: int) -> bool:
-        for a, b in file_spans:
+        for a, b in wrapped_spans:
             if start >= a and end <= b:
                 return True
         return False
-
-    items: list[dict] = []
-    for m in rx_file.finditer(text):
-        inner = (m.group(1) or "").strip()
-        if inner:
-            items.append({"pos": m.start(), "kind": "file", "full": m.group(0), "ref": inner})
 
     for m in re.finditer(r"!?\[([^\]]*)\]\(([^)]+)\)", text):
         if inside(m.start(), m.end()):
@@ -226,7 +164,7 @@ def _collect_attachment_tokens_ordered(text: str) -> list[dict]:
         if u:
             items.append({"pos": m.start(), "kind": "url", "full": None, "ref": u})
 
-    for m in re.finditer(r"(/api/download\?[^\s\)`\"'<>]+|/static/[^\s\)`\"'<>]+)", text):
+    for m in re.finditer(_FEISHU_PATH_ONLY_PATTERN, text):
         if inside(m.start(), m.end()):
             continue
         u = m.group(1)
@@ -256,7 +194,7 @@ def build_feishu_attachment_plan(raw_reply: str) -> tuple[list[str], dict[str, l
         ref = (e.get("ref") or "").strip()
         if not ref:
             continue
-        path = _ref_to_local_path(ref, origin, web_root, proj_root)
+        path = ref_to_local_project_file(ref, origin, proj_root)
         if not path:
             path = _pull_mermaid_ink_png(ref, web_root)
         if not path:
@@ -281,11 +219,25 @@ def build_feishu_attachment_plan(raw_reply: str) -> tuple[list[str], dict[str, l
             seen_path.add(path)
             ordered_paths.append(path)
         norms = path_norms.setdefault(path, [])
-        if e.get("kind") == "file" and e.get("full"):
+        if e.get("kind") in ("file", "picture") and e.get("full"):
             full_t = e["full"]
             if full_t not in norms:
                 norms.append(full_t)
         for k in _norm_keys_for_url(ref, origin):
+            if k not in norms:
+                norms.append(k)
+        if ref.startswith("http://") or ref.startswith("https://"):
+            sn = normalize_file_url(ref)
+            if sn != ref:
+                for k in _norm_keys_for_url(sn, origin):
+                    if k not in norms:
+                        norms.append(k)
+                if sn not in norms:
+                    norms.append(sn)
+            for k in equivalent_download_url_variants(ref, origin):
+                if k not in norms:
+                    norms.append(k)
+        for k in extra_norms_for_local_file(path, origin, proj_root):
             if k not in norms:
                 norms.append(k)
         fixed_m = _normalize_mermaid_ink_url(ref)
@@ -295,7 +247,7 @@ def build_feishu_attachment_plan(raw_reply: str) -> tuple[list[str], dict[str, l
                     norms.append(k)
             if fixed_m not in norms:
                 norms.append(fixed_m)
-        if e.get("kind") == "file" and ref not in norms:
+        if e.get("kind") in ("file", "picture") and ref not in norms:
             norms.append(ref)
 
     return ordered_paths, path_norms
@@ -318,13 +270,15 @@ def feishu_reply_text_after_uploads(
     for p in ordered_paths:
         norms.extend(path_to_norms.get(p, []))
     out = strip_resolved_urls_from_text(raw_reply, norms)
-    # 未解析或未上传的 <file>…</file>：去掉标签保留内层链接，避免飞书里残留无效标签
-    rx_leftover = re.compile(r"<file>\s*([\s\S]*?)\s*</file>", re.IGNORECASE)
-
-    def _unwrap_file(m):
+    # 未解析或未上传的 <file>/<picture>：去掉标签保留内层链接，避免飞书里残留无效标签
+    def _unwrap_wrapped(m):
         return ((m.group(1) or "").strip()) or ""
 
-    out = rx_leftover.sub(_unwrap_file, out)
+    for _rx in (
+        re.compile(r"<\s*file\s*>\s*([\s\S]*?)\s*</\s*file\s*>", re.IGNORECASE),
+        re.compile(r"<\s*picture\s*>\s*([\s\S]*?)\s*</\s*picture\s*>", re.IGNORECASE),
+    ):
+        out = _rx.sub(_unwrap_wrapped, out)
     return re.sub(r"\n{3,}", "\n\n", out).strip()
 
 
@@ -396,7 +350,7 @@ def upload_im_file(local_path: str, app_id: str, app_secret: str) -> str | None:
                 headers={"Authorization": f"Bearer {token}"},
                 data={"file_type": "stream", "file_name": file_name},
                 files={"file": (file_name, f, "application/octet-stream")},
-                timeout=120.0,
+                timeout=_FEISHU_IM_UPLOAD_TIMEOUT,
             )
         _log.info("upload_im_file HTTP status=%s path=%s", resp.status_code, local_path)
         try:
@@ -464,7 +418,7 @@ def upload_im_image(local_path: str, app_id: str, app_secret: str) -> str | None
                 headers={"Authorization": f"Bearer {token}"},
                 data={"image_type": "message"},
                 files={"image": (file_name, f, mime)},
-                timeout=120.0,
+                timeout=_FEISHU_IM_UPLOAD_TIMEOUT,
             )
         _log.info("upload_im_image HTTP status=%s path=%s", resp.status_code, local_path)
         try:

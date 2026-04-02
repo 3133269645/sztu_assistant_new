@@ -12,7 +12,7 @@ plan_generate_prompt = """
 3. **知识库参考：** {knowledge}
 4. **可用能力说明：** {sub_agents_info}
 
-另有通用工具：google_search、web_browse、analyze_image、execute_python_code、run_cmd、run_pip。doc_assistant 仅能读写文档；建文件夹、移动文件由 run_cmd 完成。
+另有通用工具：google_search、analyze_image、execute_python_code、run_cmd、run_pip；网页浏览与视觉任务由 Master 侧 **browser_automation** Skill（若已启用）承担。doc_assistant 仅能读写文档；目录与文件操作、环境探查等由 **run_cmd** 按需完成。涉及文件路径时步骤中写相对项目根的完整路径；若部署配置了允许目录，越界时以工具报错为准再调整。
 
 ---
 ## 指代消解与信息补全（在输出最终 steps 之前完成）

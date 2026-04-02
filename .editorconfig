@@ -1,0 +1,5 @@
+# https://editorconfig.org — 统一字符集，避免中文注释在工具链中被误判为系统 ANSI/GBK
+root = true
+
+[*]
+charset = utf-8

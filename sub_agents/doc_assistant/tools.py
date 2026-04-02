@@ -18,17 +18,17 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "run_cmd",
-            "description": "在允许的工作区目录下执行 Shell，查看目录结构、查找文件。【搜索第一步必须先用本工具】查找时先用 ls 或 dir /b 看当前目录；对当前目录下的每一个子文件夹都必须单独进入再 ls/dir /b 或 list_documents，不得跳过任何子文件夹。禁止使用 dir /s 或一次命令带多个文件名。",
+            "description": "在允许的工作区目录下执行 Shell：列目录、查找文件、环境检查（pip/conda/python 等）均可。查找文件时建议分层 ls/dir 进入子目录；全盘递归易超时，按需使用。",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "command": {
                         "type": "string",
-                        "description": "要执行的命令。查找时用 ls 或 dir /b 列当前目录；对列出的每一个子文件夹都必须单独指定 work_dir 再查，不得跳过任一子目录。禁止 dir /s 或一次带多个文件名。"
+                        "description": "要执行的命令；查找文件时可 ls、dir /b 等，按目录逐步下钻。"
                     },
                     "work_dir": {
                         "type": "string",
-                        "description": "可选。工作目录，为项目根下的子目录（如 data、static/temp_docs）；不传则从项目根查起，可查整个项目下所有文件与文件夹。"
+                        "description": "可选。相对项目根的工作目录；不传则从默认允许根执行。"
                     },
                     "timeout_seconds": {
                         "type": "integer",
@@ -85,7 +85,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "list_documents",
-            "description": "列出指定目录下支持格式的文档（txt/csv/docx/md/json），返回文件名、大小、修改时间。【禁止在搜索/查找任务中作为第一轮唯一调用】须先 run_cmd 看目录结构；若本目录无目标，须 run_cmd 列子目录并对列出的每一个子目录逐个调用 list_documents，不得跳过任何子文件夹。",
+            "description": "列出指定目录下支持格式的文档（txt/csv/docx/md/json），返回文件名、大小、修改时间。查找文件时建议配合 run_cmd / get_workspace_folder_tree 先了解目录，再逐层调用本工具；若本目录无目标，继续进入子目录查找。",
             "parameters": {
                 "type": "object",
                 "properties": {

@@ -4,9 +4,9 @@
 
 from sub_agents.campus_info import campus_info
 from sub_agents.student_service import student_service
-from sub_agents.web_browse import web_browse
 from sub_agents.doc_assistant import doc_assistant
 from sub_agents.diagram_agent import diagram_agent
+from sub_agents.skill_constructor import skill_constructor
 
 # 通用工具的函数 schema，供主循环调用
 general_tools = [
@@ -77,7 +77,7 @@ general_tools = [
         "type": "function",
         "function": {
             "name": "get_workspace_folder_tree",
-            "description": "获取工作区目录树（仅文件夹、不含具体文件名），动态返回。找具体文件时：先调本工具根据树和文件名/类型定位可能目录 → 再进入这些目录用 run_cmd/list_documents 查看该层具体文件并判断。成功找到文件后，回复或步骤结果中须写明完整路径（如 web/static/temp_docs/日记模板.docx），勿只写「已找到《xx》」。",
+            "description": "获取项目根下仅文件夹的树（Markdown），不含文件名。需要鸟瞰目录结构时调用；之后如何用 run_cmd 下钻由你自行决定。产出文件时在回复中写相对项目根的完整正确路径。",
             "parameters": {
                 "type": "object",
                 "properties": {},
@@ -89,17 +89,17 @@ general_tools = [
         "type": "function",
         "function": {
             "name": "run_cmd",
-            "description": "在允许的工作区目录下执行 Shell（权限仅限当前工作目录）：列目录(dir/ls)、建文件夹(mkdir)、读写/编辑文件(type/cat、echo >、copy/move 等）。查找文件时建议先调用 get_workspace_folder_tree 获取目录树，再用本工具对具体目录操作；对列出的每一个子文件夹都必须单独指定 work_dir 再查，不得跳过任何子目录。禁止使用 dir /s 或一次命令带多个文件名。work_dir 不传即项目根。",
+            "description": "在本项目允许的目录下执行 Shell，相当于你的一双「终端手」：列目录、创建/编辑/移动/复制文件、管道与重定向、运行脚本、查看运行环境（如 python -c、pip list、conda env list 等）——按需自行组合；**不**需要在脑内先过一遍「权限清单」：只有**涉及文件路径**时，相对路径会落在当前工作目录下；若命令与读写文件无关，照常执行即可。若服务端配置了允许目录，越界时工具会报错，再换 work_dir 或请用户调整「工具设置」。查找文件时优先分层进入子目录，避免一次性全盘递归导致超时。",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "command": {
                         "type": "string",
-                        "description": "要执行的命令。查找时用 ls 或 dir /b 列当前目录；对每一个子文件夹都必须单独指定 work_dir 再查，不得跳过任一子目录。禁止 dir /s 或一次带多个文件名。"
+                        "description": "要执行的一条或一组命令（可用 && 串联）。按任务自选：如 dir/ls、mkdir、type/cat、copy/move、pip、conda、python 等。"
                     },
                     "work_dir": {
                         "type": "string",
-                        "description": "可选。工作目录，为项目根下的子目录（如 data、web、static/temp_docs）；不传则使用项目根目录，可查整个 sztu_new 下所有文件与文件夹。"
+                        "description": "可选。相对项目根的工作目录；命令在**该目录**下执行（cwd）。需要把生成物落在某子目录、或命令里使用相对路径时指定；不传则使用默认允许根。"
                     },
                     "timeout_seconds": {
                         "type": "integer",
@@ -145,9 +145,9 @@ general_tools = [
 sub_agent_schemas = [
     campus_info["sub_agent_schema"],
     student_service["sub_agent_schema"],
-    web_browse["sub_agent_schema"],
     doc_assistant["sub_agent_schema"],
     diagram_agent["sub_agent_schema"],
+    skill_constructor["sub_agent_schema"],
 ]
 
 tools_description = general_tools + sub_agent_schemas

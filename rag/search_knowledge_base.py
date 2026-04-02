@@ -17,6 +17,7 @@ from Config.api_key_config import get_simple_client
 from Logs.logs import setup_logging
 from rag.knowledge_store import get_items_by_category
 from rag.knowledge_chunker import chunk_item
+from token_consume import token_tracker
 
 logger = setup_logging()
 EMBEDDING_MODEL = "text-embedding-3-large"
@@ -117,6 +118,7 @@ def _embed_chunks(client: OpenAI, chunks: List[str]) -> Optional[List[List[float
         return None
     try:
         response = client.embeddings.create(input=chunks, model=EMBEDDING_MODEL)
+        token_tracker.record("rag.search_knowledge_base._embed_chunks", response, call_type="embedding")
         return [item.embedding for item in response.data]
     except Exception as e:
         logger.error("Embedding API 调用失败: %s", e)

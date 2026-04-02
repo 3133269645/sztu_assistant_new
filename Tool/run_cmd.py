@@ -1,5 +1,5 @@
 # =============================================================================
-# 通用 CMD 工具：在限定目录下执行 shell 命令，支持读写/编辑文件（含 py、json、txt 等），权限仅限当前工作区
+# 通用 CMD 工具：在允许目录下执行 shell（文件读写、环境探测、脚本等）；路径与安全校验见实现
 # =============================================================================
 
 import os
@@ -15,6 +15,20 @@ logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = get_project_root()
 
+# 扫描目录树时忽略的文件夹名（与 get_workspace_folder_tree 一致）
+SKIP_PROJECT_TREE_DIRS = {
+    ".git",
+    "__pycache__",
+    "node_modules",
+    ".venv",
+    "venv",
+    ".idea",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".npm",
+    ".cursor",
+}
+
 # 危险命令黑名单：仅拦截系统级操作。允许在允许目录内读写文件、dir/ls、mkdir、copy/move 等
 FORBIDDEN_PATTERNS = [
     r"\bformat\s+",           # format 磁盘
@@ -29,8 +43,48 @@ FORBIDDEN_PATTERNS = [
 
 
 def _get_allowed_base_dirs() -> List[str]:
-    """返回项目根目录，允许在项目内的任何位置执行命令（用户要求放宽权限）。"""
-    return [PROJECT_ROOT]
+    """
+    根据 Config.ALLOWED_CMD_DIRS（Web 工具设置）解析为绝对路径列表；须位于项目根下。
+    若配置为空或全部无效，则回退为仅项目根目录。
+    """
+    try:
+        import Config.config as cfg
+
+        cfg.load_overrides()
+        raw = getattr(cfg, "ALLOWED_CMD_DIRS", None)
+    except Exception:
+        raw = []
+    if raw is None:
+        raw = []
+    if isinstance(raw, str):
+        raw = [s.strip() for s in raw.split(",") if s.strip()]
+    pr = os.path.normpath(PROJECT_ROOT)
+    out: List[str] = []
+    for item in raw:
+        item = (item or "").strip().replace("\\", "/")
+        if item in (".", "", "./"):
+            out.append(pr)
+            continue
+        if not item:
+            continue
+        abs_p = os.path.normpath(item if os.path.isabs(item) else os.path.join(pr, item))
+        if not _is_path_under(abs_p, pr):
+            logger.warning("ALLOWED_CMD_DIRS 不在项目根下，已忽略: %s", item)
+            continue
+        if os.path.isdir(abs_p):
+            out.append(abs_p)
+        else:
+            logger.warning("ALLOWED_CMD_DIRS 路径不存在，已忽略: %s -> %s", item, abs_p)
+    if not out:
+        out = [pr]
+    seen = set()
+    deduped: List[str] = []
+    for p in out:
+        k = os.path.normcase(os.path.normpath(p))
+        if k not in seen:
+            seen.add(k)
+            deduped.append(p)
+    return deduped
 
 
 def _is_path_under(path: str, base_dir: str) -> bool:
@@ -153,6 +207,30 @@ def _is_command_forbidden(command: str) -> Optional[str]:
     return None
 
 
+def _decode_subprocess_bytes(data: bytes) -> tuple[str, str]:
+    """
+    解码子进程捕获的原始字节。
+    Windows：Python 子进程管道常为 UTF-8；cmd.exe 内置命令多为 GBK/cp936。
+    顺序：utf-8 严格 → gbk 严格 → utf-8 replace → gbk replace，避免 UTF-8 中文被误用 GBK 解码成乱码。
+    非 Windows：固定 utf-8。
+    """
+    if not data:
+        return "", "empty"
+    if sys.platform != "win32":
+        return data.decode("utf-8", errors="replace").strip(), "utf-8"
+    for enc, err in (
+        ("utf-8", "strict"),
+        ("gbk", "strict"),
+        ("utf-8", "replace"),
+        ("gbk", "replace"),
+    ):
+        try:
+            return data.decode(enc, errors=err).strip(), enc + ("" if err == "strict" else "+replace")
+        except UnicodeDecodeError:
+            continue
+    return data.decode("latin-1", errors="replace").strip(), "latin-1"
+
+
 def _translate_command_for_windows(command: str) -> str:
     """在 Windows 下将常见 Linux 命令转为 CMD 等价命令，避免「不是内部或外部命令」报错。
     同时确保 dir 不会只显示文件：若含有 /a-d（仅文件），改为 /a（显示全部，含文件夹）。
@@ -189,9 +267,9 @@ def run_cmd(
     shell: bool = True,
 ) -> Dict[str, Any]:
     """
-    在指定工作目录下执行一条 shell/CMD 命令。**权限仅限当前运行目录**（即 work_dir 必须在配置的允许目录内）。
-    支持通过 shell 读写、编辑任意类型文件（如 .py、.json、.txt 等），与「文档」不同，此处为通用文件操作；
-    所有涉及文件的路径均会被校验，不得超出当前工作目录（禁止 .. 逃逸）。
+    在指定工作目录下执行一条 shell/CMD 命令（通用终端：文件操作、环境探测、脚本等）。
+    work_dir 须在配置的允许目录内；涉及文件路径时会校验不超出工作目录（禁止 .. 逃逸）。
+    支持通过 shell 读写、编辑任意类型文件（如 .py、.json、.txt 等），与「文档」工具不同，此处为通用文件与命令能力。
 
     - command: 要执行的命令（如 echo hello、mkdir sub、type a.txt、cd static && dir /b、copy a b、move a b）。支持用 && 或 & 串联多条（如 cd 子目录 && dir /b），其中 cd 的目标路径会被校验，不得超出工作目录。
     - work_dir: 工作目录，必须位于 Config.config.ALLOWED_CMD_DIRS 所对应目录之下；若为 None 则使用第一个允许目录。
@@ -260,8 +338,12 @@ def run_cmd(
 
     logger.info("run_cmd 执行: command=%s, work_dir=%s", command[:100], work_dir_abs)
 
-    # Windows 下 cmd 输出多为系统 OEM 编码（如 GBK），用 utf-8 会乱码；Linux 用 utf-8
-    use_encoding = "gbk" if sys.platform == "win32" else "utf-8"
+    run_env = os.environ.copy()
+    if sys.platform == "win32":
+        # 使 Python 子进程尽量以 UTF-8 写 stdout，与 _decode_subprocess_bytes 优先 UTF-8 一致
+        run_env.setdefault("PYTHONUTF8", "1")
+        run_env.setdefault("PYTHONIOENCODING", "utf-8")
+
     try:
         result = subprocess.run(
             command,
@@ -270,21 +352,18 @@ def run_cmd(
             capture_output=True,
             text=False,
             timeout=timeout_seconds,
+            env=run_env,
         )
         stdout_bytes = result.stdout or b""
         stderr_bytes = result.stderr or b""
-        try:
-            stdout_str = stdout_bytes.decode(use_encoding)
-        except UnicodeDecodeError:
-            stdout_str = stdout_bytes.decode(use_encoding, errors="replace")
-        try:
-            stderr_str = stderr_bytes.decode(use_encoding)
-        except UnicodeDecodeError:
-            stderr_str = stderr_bytes.decode(use_encoding, errors="replace")
+        stdout_str, enc_out = _decode_subprocess_bytes(stdout_bytes)
+        stderr_str, enc_err = _decode_subprocess_bytes(stderr_bytes)
+        if sys.platform == "win32":
+            logger.debug("run_cmd 解码: stdout=%s stderr=%s", enc_out, enc_err)
         return {
             "success": result.returncode == 0,
-            "stdout": stdout_str.strip(),
-            "stderr": stderr_str.strip(),
+            "stdout": stdout_str,
+            "stderr": stderr_str,
             "returncode": result.returncode,
         }
     except subprocess.TimeoutExpired:
@@ -301,7 +380,6 @@ def get_workspace_folder_tree() -> Dict[str, Any]:
     供查找文件前先获取整体结构，再针对具体目录使用 run_cmd / list_documents。
     """
     root = PROJECT_ROOT
-    skip_dirs = {".git", "__pycache__", "node_modules", ".venv", "venv"}
     lines: List[str] = []
 
     def add_dir(dir_path: str, prefix: str) -> None:
@@ -310,8 +388,9 @@ def get_workspace_folder_tree() -> Dict[str, Any]:
         except (PermissionError, OSError):
             return
         dirs_only = [
-            e for e in entries
-            if os.path.isdir(os.path.join(dir_path, e)) and e not in skip_dirs
+            e
+            for e in entries
+            if os.path.isdir(os.path.join(dir_path, e)) and e not in SKIP_PROJECT_TREE_DIRS
         ]
         for i, name in enumerate(dirs_only):
             is_last = i == len(dirs_only) - 1
@@ -325,13 +404,94 @@ def get_workspace_folder_tree() -> Dict[str, Any]:
     lines.append(base_name + "/")
     add_dir(root, "")
     tree_md = "\n".join(lines)
+    base_msg = (
+        "仅包含文件夹，不含具体文件名；你可据此自行决定如何用 run_cmd / list_documents 下钻。"
+        "涉及产出文件时，在回复中给出**相对项目根的正确完整路径**（或经本站的合法下载 URL），勿写磁盘绝对路径。"
+        "若后续 run_cmd 报工作目录不允许，再换路径或请用户在「工具设置」中调整允许目录。"
+    )
     return {
         "success": True,
         "tree": tree_md,
-        "message": "仅包含文件夹，不含具体文件名。找具体文件时：先据此定位可能目录，再进入目录用 run_cmd/list_documents 查看并判断。**重要**：当你成功找到目标文件并回复用户或步骤结果时，必须写明完整文件路径（如 web/static/temp_docs/日记模板.docx），勿只写「已找到《xx》」，以便后续步骤或用户直接使用。",
+        "message": base_msg,
     }
 
 
+def scan_project_folder_tree(max_depth: int = 48) -> Dict[str, Any]:
+    """
+    扫描项目根下仅文件夹的树结构（不含文件名），供 Web 工具设置等展示。
+    返回嵌套 dict：name, rel_path（posix，根为 ""）, children。
+    """
+    root = os.path.normpath(PROJECT_ROOT)
+    base_name = os.path.basename(root) or "project"
+
+    def walk(rel: str, depth: int) -> Dict[str, Any]:
+        abs_path = os.path.join(root, rel) if rel else root
+        name = base_name if not rel else os.path.basename(abs_path)
+        node: Dict[str, Any] = {
+            "name": name,
+            "rel_path": rel.replace("\\", "/") if rel else "",
+            "children": [],
+        }
+        if depth >= max_depth:
+            return node
+        try:
+            entries = sorted(os.listdir(abs_path))
+        except (OSError, PermissionError):
+            return node
+        for e in entries:
+            if e in SKIP_PROJECT_TREE_DIRS:
+                continue
+            sub_abs = os.path.join(abs_path, e)
+            if not os.path.isdir(sub_abs):
+                continue
+            sub_rel = f"{rel}/{e}".replace("\\", "/") if rel else e
+            node["children"].append(walk(sub_rel, depth + 1))
+        return node
+
+    return {"success": True, "root_name": base_name, "tree": walk("", 0)}
+
+
+def get_allowed_cmd_dirs_relative() -> List[str]:
+    """当前 ALLOWED_CMD_DIRS 对应的相对项目根路径；项目根为 \".\"。"""
+    bases = _get_allowed_base_dirs()
+    pr = os.path.normpath(PROJECT_ROOT)
+    out: List[str] = []
+    for b in bases:
+        b = os.path.normpath(b)
+        if b == pr:
+            out.append(".")
+        else:
+            try:
+                out.append(os.path.relpath(b, pr).replace("\\", "/"))
+            except ValueError:
+                continue
+    seen = set()
+    deduped: List[str] = []
+    for r in out:
+        if r not in seen:
+            seen.add(r)
+            deduped.append(r)
+    return deduped
+
+
+def get_allowed_workspace_hint_text() -> str:
+    """注入 Master 系统提示「允许的工作区」段落：不列举具体文件夹名，避免限制模型自主规划。"""
+    pr_name = os.path.basename(os.path.normpath(PROJECT_ROOT)) or "project"
+    return (
+        f"项目根为「{pr_name}」。`run_cmd` 是你在允许范围内的通用终端：探环境、装查依赖、读写与整理文件均可按需使用；"
+        "服务端对「允许目录」有配置，**仅当**工具明确报越界时再换工作目录或请用户调整「工具设置」。"
+        "需要鸟瞰文件夹结构时可调用 get_workspace_folder_tree。产出文件时给出相对项目根的**正确完整路径**（或完整下载 URL），勿只写文件名。"
+    )
+
+
 def get_allowed_dirs_for_agent() -> List[str]:
-    """供 Agent 或前端查询当前允许的工作目录列表（相对或绝对路径）。"""
+    """供 Agent 或前端查询当前允许的工作目录列表（绝对路径，由 ALLOWED_CMD_DIRS 解析）。"""
     return _get_allowed_base_dirs()
+
+
+def path_is_under_allowed_cmd_dirs(path_abs: str) -> bool:
+    """判断绝对路径是否落在当前 ALLOWED_CMD_DIRS 的任一允许根之下（供 doc_assistant 等与 run_cmd 对齐）。"""
+    if not path_abs or not str(path_abs).strip():
+        return False
+    ap = os.path.normpath(os.path.abspath(path_abs))
+    return _is_path_under_allowed(ap, _get_allowed_base_dirs())

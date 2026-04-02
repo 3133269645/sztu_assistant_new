@@ -10,6 +10,7 @@ from contextlib import redirect_stdout, redirect_stderr
 import traceback
 
 from General_functions.utils import resolve_and_validate_path
+from Tool.run_cmd import path_is_under_allowed_cmd_dirs
 
 # 禁止的关键词，用于演示级安全过滤；生产环境需使用沙箱
 FORBIDDEN_KEYWORDS = ["import os", "from os", "import subprocess", "subprocess.", "remove(", "rmdir(", "shutil"]
@@ -26,6 +27,8 @@ def execute_python_code(code_input: str, force_run: bool = False) -> str:
 
     resolved = resolve_and_validate_path(code_input, "file")
     if resolved is not None:
+        if not path_is_under_allowed_cmd_dirs(resolved):
+            return "【路径限制】该文件不在 Web「工具设置」允许的 CMD 工作目录内，无法按路径加载执行。"
         try:
             with open(resolved, "r", encoding="utf-8") as f:
                 code = f.read()

@@ -9,6 +9,7 @@ from typing import Any
 
 from Config.api_key_config import get_simple_client, get_simple_config
 from General_functions.utils import extract_json_from_text
+from token_consume import token_tracker
 
 from feishu.chat_manager import (
     allocate_new_thread,
@@ -20,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 FEISHU_THREAD_ROUTER_SYSTEM = """你是飞书聊天里「多话题会话」的路由器。同一飞书聊天里可以同时存在多个独立话题（子会话），每个子会话有一个数字编号：1、2、3…（字符串形式）。
 
-你的任务：只根据「当前用户这句话」和「已有子会话摘要」，判断应归入哪一个子会话，或是否应**开启新子会话**。
+你的任务：根据「当前用户这句话」、「已有子会话摘要」，以及（若下方给出）**上一轮对话所在子会话**的系统编号，判断应归入哪一个子会话，或是否应**开启新子会话**。
 
 ---
 ## 判定原则（按优先级）
@@ -31,6 +32,12 @@ FEISHU_THREAD_ROUTER_SYSTEM = """你是飞书聊天里「多话题会话」的�
 2. **指代与省略**  
    「再来一遍」「上面那个」「刚才说的」「结果呢」「继续」「还有吗」「翻译成英文」等，若无明显换题，默认归入**最近仍在讨论**、且语义上最接得上的一句所在子会话（通常对应 `updated_at` 较新且预览相关的编号）。
 
+2.5 **隐式承接（无独立新主题）**  
+   若用户本句**不能单独构成完整新话题**（未出现新的课程/作业/文件/领域等独立对象），而是**承接上一轮的下一步**——包括带「那/就/再」等衔接的**操作型短句**（如「那你帮我点一下开始」「帮我点一下」「再看看」「再试一次」「翻译一下」「好的」「继续」等），**或**几乎不含指代词、但明显是**顺着上一句任务的指令**：  
+   - **默认归入**用户消息块中给出的 **「上一轮对话所在子会话」编号**（与系统按各子会话最后活动时间推断的「最近活跃」一致）；  
+   - **不要**仅因句子短、像「随口一句」或缺少「这/那/它」等指代词就 **open_new_thread**，也不要误选**语义较远**的旧子会话；  
+   - 仅当用户**明显换题**、提出与所有摘要均不搭界的新问题，或**明确**要求新对话时，再新开子会话或选其它编号。
+
 3. **显式新话题**  
    若用户明显开始全新主题（与所有摘要均不相关），或明确说「新对话」「换个问题」「另起一行」「不管刚才的」「重新问」等，应 **open_new_thread: true**。
 
@@ -40,7 +47,8 @@ FEISHU_THREAD_ROUTER_SYSTEM = """你是飞书聊天里「多话题会话」的�
    - 否则可 **open_new_thread: true** 或归入**消息数最多、最近活跃**的会话（二选一时在 JSON 里用 `thread_id` 标明，并在 `reason_brief` 写一句理由）。
 
 5. **多会话并列**  
-   若已有多个子会话摘要，必须对比后选**一个**最匹配的 `thread_id`；不可合并两个编号。
+   若已有多个子会话摘要，必须对比后选**一个**最匹配的 `thread_id`；不可合并两个编号。  
+   当若干子会话在字面上「都有点像」时，**优先**与 **「上一轮对话所在子会话」** 一致，除非当前句明确指向另一话题。
 
 6. **禁止臆造编号**  
    `thread_id` 必须是下方列表中出现的编号之一，**除非** `open_new_thread` 为 true（此时不要填虚构的旧编号）。
@@ -56,6 +64,9 @@ FEISHU_THREAD_ROUTER_SYSTEM = """你是飞书聊天里「多话题会话」的�
 
 示例（延续）：
 {"open_new_thread":false,"thread_id":"2","reason_brief":"用户追问同一段代码的输出，与会话2一致"}
+
+示例（隐式承接、归入上一轮子会话）：
+{"open_new_thread":false,"thread_id":"2","reason_brief":"短句操作指令，承接上一轮，归入最近活跃会话2"}
 
 示例（新话题）：
 {"open_new_thread":true,"thread_id":"","reason_brief":"用户改为询问完全不同的选课政策，应新开话题"}
@@ -82,7 +93,9 @@ def _fallback_thread_id(store: dict) -> str:
     return str(max(numeric)) if numeric else "1"
 
 
-def _call_router_llm(user_message: str, summaries: list[dict]) -> dict[str, Any]:
+def _call_router_llm(
+    user_message: str, summaries: list[dict], last_active_thread_id: str
+) -> dict[str, Any]:
     client = get_simple_client()
     cfg = get_simple_config()
     model = (cfg.get("model") or "").strip()
@@ -109,6 +122,7 @@ def _call_router_llm(user_message: str, summaries: list[dict]) -> dict[str, Any]
             {"role": "user", "content": user_block},
         ],
     )
+    token_tracker.record("feishu.conversation_router._call_router_llm", resp)
     text = (resp.choices[0].message.content or "").strip()
     return extract_json_from_text(text)
 
@@ -146,8 +160,9 @@ def resolve_feishu_thread_id(user_message: str, store: dict) -> tuple[str, bool]
     if len(summaries) == 1 and summaries[0].get("message_count", 0) == 0:
         return str(summaries[0]["thread_id"]), False
 
+    last_active = _fallback_thread_id(store)
     try:
-        raw = _call_router_llm(user_message, summaries)
+        raw = _call_router_llm(user_message, summaries, last_active)
         open_new, tid = _parse_router_payload(raw, existing_ids)
     except Exception:
         logger.exception("飞书子会话路由模型调用或解析失败，回退到最近活跃 thread")

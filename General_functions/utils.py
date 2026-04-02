@@ -70,10 +70,11 @@ def resolve_and_validate_path(path: str, kind: str = "file") -> Optional[str]:
     return resolved
 
 
-def resolve_project_path(path: str) -> str:
+def resolve_project_path(path: str) -> Optional[str]:
     """
     仅做拼接与项目内校验，不检查存在性。用于写新文件等场景（目标可不存在）。
-    空或相对路径按项目根拼接，绝对路径则 normpath；必须在项目根之下。
+    空路径返回项目根；相对路径按项目根拼接；绝对路径须已在项目根之下。
+    若解析结果逃出项目根，返回 None（禁止静默回退到根目录，以免写错位置）。
     """
     path = (path or "").strip()
     root = get_project_root()
@@ -84,7 +85,7 @@ def resolve_project_path(path: str) -> str:
     else:
         resolved = os.path.normpath(os.path.join(root, path))
     if not _path_under_root(resolved, root):
-        return os.path.normpath(root)
+        return None
     return resolved
 
 

@@ -54,10 +54,14 @@ from feishu.reply_assets import (
 # 下载文件统一目录（对话信息管理 1）
 _DOWNLOAD_DIR = get_downloads_dir()
 
-# 发给 Agent 的 history：最近对话轮数、最近附件条数（可调）
+# 发给 Agent 的 history：最近对话条数由配置 history_message_count 控制（默认 3）；最近附件条数见下。
 # message 仅传用户当前文字；对话与附件路径均并入 history，与网页端「当前问题 / 历史」分工一致。
-RECENT_MESSAGES_COUNT = 3
 RECENT_FILES_COUNT = 3
+
+
+def _recent_messages_count() -> int:
+    """从 api_key.json 飞书配置读取；与 Web 设置「历史对话消息数量」一致。"""
+    return int(get_feishu_config().get("history_message_count") or 3)
 
 # 已处理过的 event_id，实现事件去重；超过上限时清空，避免无限增长
 _MAX_PROCESSED_IDS = 5000
@@ -73,12 +77,16 @@ def _get_agent_chat_url() -> str:
     return url or "http://127.0.0.1:8000/api/chat"
 
 
+# 飞书侧单次 Agent 流式调用：读超时放宽到 500s；连接/写入保持合理上限。
+_AGENT_CHAT_TIMEOUT = httpx.Timeout(connect=30.0, read=500.0, write=120.0, pool=30.0)
+
+
 async def call_agent_async(user_message: str, history: list, session_id: str) -> str:
     """异步调用 Agent：message 为本轮用户问题；history 仅为飞书本地 thread 检索 + 附件上下文。
     Web 端 sessions.json 不参与拼接；服务端对 feishu_* session 仅以本 history 调用 run_master_agent。"""
     url = _get_agent_chat_url()
     try:
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with httpx.AsyncClient(timeout=_AGENT_CHAT_TIMEOUT) as client:
             async with client.stream(
                 "POST",
                 url,
@@ -90,7 +98,18 @@ async def call_agent_async(user_message: str, history: list, session_id: str) ->
                     "mode": "pro",
                 },
             ) as resp:
-                resp.raise_for_status()
+                try:
+                    resp.raise_for_status()
+                except httpx.HTTPStatusError as e:
+                    body = ""
+                    try:
+                        body = (e.response.text or "")[:500]
+                    except Exception:
+                        pass
+                    return (
+                        f"Agent 服务错误（{e.response.status_code}）"
+                        + (f"：{body}" if body else "")
+                    )
                 async for line in resp.aiter_lines():
                     if not line or not line.startswith("data: "):
                         continue
@@ -141,8 +160,18 @@ def _send_reply(data: P2ImMessageReceiveV1, content: str, client: "lark.Client")
         )
         response = client.im.v1.message.reply(request)
     if not response.success():
-        lark.logger.error(
-            f"send reply failed, code: {response.code}, msg: {response.msg}, log_id: {response.get_log_id()}"
+        logger.error(
+            "send reply failed, code: %s, msg: %s, log_id: %s, chat_type=%s",
+            response.code,
+            response.msg,
+            response.get_log_id(),
+            getattr(msg, "chat_type", ""),
+        )
+    else:
+        logger.info(
+            "send reply ok chat_type=%s text_len=%s",
+            getattr(msg, "chat_type", ""),
+            len(content or ""),
         )
 
 
@@ -232,7 +261,7 @@ def _send_image_message(data: P2ImMessageReceiveV1, image_key: str, client: "lar
     return True
 
 
-def _post_agent_reply_to_feishu(
+def _post_agent_reply_to_feishu_impl(
     data: P2ImMessageReceiveV1,
     client: "lark.Client",
     raw_reply: str,
@@ -332,6 +361,29 @@ def _post_agent_reply_to_feishu(
             logger.exception("add_response_attachments_to_message 失败 chat_id=%s", chat_id)
 
 
+def _post_agent_reply_to_feishu(
+    data: P2ImMessageReceiveV1,
+    client: "lark.Client",
+    raw_reply: str,
+    thread_id: str,
+) -> None:
+    """入口：附件处理任一步崩溃时仍尽量把正文发到飞书（与项目 logger 同一套日志）。"""
+    try:
+        _post_agent_reply_to_feishu_impl(data, client, raw_reply, thread_id)
+    except Exception:
+        logger.exception(
+            "_post_agent_reply_to_feishu 未预期异常，回退为仅发文本 raw_len=%s",
+            len(raw_reply or ""),
+        )
+        try:
+            fb = (raw_reply or "").strip()
+            if len(fb) > 12000:
+                fb = fb[:12000] + "\n…(已截断)"
+            _send_reply(data, fb or "（助手异常，无可用正文）", client)
+        except Exception:
+            logger.exception("fallback _send_reply 失败")
+
+
 def _get_event_id(data: P2ImMessageReceiveV1) -> str:
     """从事件体获取 event_id（飞书官方去重字段），若无则回退到 message_id。"""
     # 事件 2.0 中 event_id 常见于 header 或 event 上
@@ -366,8 +418,11 @@ def _get_and_save_message_resource(
     )
     response = client.im.v1.message_resource.get(request)
     if not response.success():
-        lark.logger.error(
-            f"message_resource.get failed, code: {response.code}, msg: {response.msg}, log_id: {response.get_log_id()}"
+        logger.error(
+            "message_resource.get failed, code: %s, msg: %s, log_id: %s",
+            response.code,
+            response.msg,
+            response.get_log_id(),
         )
         return None
     file_name = getattr(response, "file_name", None) or file_key or "resource"
@@ -438,7 +493,7 @@ async def _process_one_message_async(data: P2ImMessageReceiveV1, client: "lark.C
             router_text = (user_message or "").strip()
             thread_id = await loop.run_in_executor(None, _resolve_thread_save, router_text)
             session_id = f"feishu_{chat_id}_{thread_id}"
-            history = get_recent_history(chat_type_str, chat_id, thread_id, RECENT_MESSAGES_COUNT)
+            history = get_recent_history(chat_type_str, chat_id, thread_id, _recent_messages_count())
             recent_files = get_recent_files(chat_type_str, chat_id, thread_id, RECENT_FILES_COUNT)
             history_for_agent = _history_with_feishu_context(history, recent_files)
             reply = await call_agent_async(router_text, history_for_agent, session_id)
@@ -471,7 +526,7 @@ async def _process_one_message_async(data: P2ImMessageReceiveV1, client: "lark.C
                     save_path, message_id, file_key, resource_type, chat_type_str, chat_id, thread_id
                 )
             session_id = f"feishu_{chat_id}_{thread_id}"
-            history = get_recent_history(chat_type_str, chat_id, thread_id, RECENT_MESSAGES_COUNT)
+            history = get_recent_history(chat_type_str, chat_id, thread_id, _recent_messages_count())
             files_for_ctx = get_recent_files(chat_type_str, chat_id, thread_id, RECENT_FILES_COUNT)
             history_for_agent = _history_with_feishu_context(history, files_for_ctx)
             agent_question = "" if save_path else router_text
@@ -491,7 +546,7 @@ async def _process_one_message_async(data: P2ImMessageReceiveV1, client: "lark.C
             router_text = (user_message or "").strip()
             thread_id = await loop.run_in_executor(None, _resolve_thread_save, router_text)
             session_id = f"feishu_{chat_id}_{thread_id}"
-            history = get_recent_history(chat_type_str, chat_id, thread_id, RECENT_MESSAGES_COUNT)
+            history = get_recent_history(chat_type_str, chat_id, thread_id, _recent_messages_count())
             recent_files = get_recent_files(chat_type_str, chat_id, thread_id, RECENT_FILES_COUNT)
             history_for_agent = _history_with_feishu_context(history, recent_files)
             reply = await call_agent_async(router_text, history_for_agent, session_id)
@@ -501,7 +556,7 @@ async def _process_one_message_async(data: P2ImMessageReceiveV1, client: "lark.C
                 None, lambda: _post_agent_reply_to_feishu(data, client, reply, thread_id)
             )
     except Exception as e:
-        lark.logger.exception("处理消息异常: %s", e)
+        logger.exception("处理消息异常: %s", e)
 
 
 def _build_event_handler(client: "lark.Client"):

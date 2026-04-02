@@ -7,6 +7,7 @@ import subprocess
 
 from Config.api_key_config import get_simple_client
 from General_functions.utils import resolve_and_validate_path
+from token_consume import token_tracker
 
 
 def _get_ffmpeg_exe():
@@ -68,6 +69,7 @@ def transcribe_audio(file_path: str) -> str:
                 model=TRANSCRIBE_MODEL,
                 file=audio_file
             )
+        token_tracker.record("Tool.audio_utils.transcribe", transcript, call_type="audio")
         return transcript.text
     except Exception as e:
         return f"识别失败: {str(e)}"

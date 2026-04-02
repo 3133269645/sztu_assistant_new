@@ -1,0 +1,294 @@
+{
+  "version": 1,
+  "activeId": "char_1774496077444",
+  "characters": [
+    {
+      "id": "default",
+      "name": "欢迎使用浪子助手，你的专门校园ai~",
+      "modelUrl": "/static/mascot/models/upload_1774439390_48ca430c/haru_greeter_pro_jp/haru_greeter_pro_jp/runtime/haru_greeter_t05.model3.json",
+      "modelCandidates": [
+        "/static/mascot/models/upload_1774439390_48ca430c/haru_greeter_pro_jp/haru_greeter_pro_jp/runtime/haru_greeter_t05.model3.json"
+      ],
+      "width": 210,
+      "height": 246,
+      "behavior": {
+        "greetIntervalSecMin": 12,
+        "greetIntervalSecMax": 26,
+        "greetProbability": 0.42,
+        "greetLines": [
+          "嗨～",
+          "在呢！",
+          "叫我？",
+          "看看我呗 ✨",
+          "今天也要加油呀"
+        ],
+        "openingGreeting": "",
+        "openingGreetingDelayMs": 650,
+        "openingGreetingDurationSec": 4.5,
+        "featureTips": [
+          "可以使用飞书哦，多端同步很方便～",
+          "在设置里可以配置自己的 api_key",
+          "支持语音输入，点麦克风试试",
+          "上传图片或文档，我可以一起读"
+        ],
+        "featureTipDurationSec": 3.5
+      }
+    },
+    {
+      "id": "char_1774439034085",
+      "name": "2",
+      "modelUrl": "/static/mascot/models/upload_1774496064_d4cb8b1e/mao_pro_zh/runtime/mao_pro.model3.json",
+      "modelCandidates": [
+        "/static/mascot/models/upload_1774496064_d4cb8b1e/mao_pro_zh/runtime/mao_pro.model3.json"
+      ],
+      "width": 210,
+      "height": 246,
+      "behavior": {
+        "greetIntervalSecMin": 12,
+        "greetIntervalSecMax": 26,
+        "greetProbability": 0.42,
+        "greetLines": [
+          "嗨～",
+          "在呢！",
+          "叫我？",
+          "看看我呗 ✨",
+          "今天也要加油呀"
+        ],
+        "openingGreeting": "",
+        "openingGreetingDelayMs": 650,
+        "openingGreetingDurationSec": 4.5,
+        "featureTips": [
+          "可以使用飞书哦，多端同步很方便～",
+          "在设置里可以配置自己的 api_key",
+          "支持语音输入，点麦克风试试",
+          "上传图片或文档，我可以一起读"
+        ],
+        "featureTipDurationSec": 3.5
+      }
+    },
+    {
+      "id": "char_1774496077444",
+      "name": "3",
+      "modelUrl": "/static/mascot/models/upload_1774496064_d4cb8b1e/mao_pro_zh/runtime/mao_pro.model3.json",
+      "modelCandidates": [
+        "/static/mascot/models/upload_1774496064_d4cb8b1e/mao_pro_zh/runtime/mao_pro.model3.json"
+      ],
+      "width": 210,
+      "height": 246,
+      "behavior": {
+        "greetIntervalSecMin": 12,
+        "greetIntervalSecMax": 26,
+        "greetProbability": 0.42,
+        "greetLines": [
+          "嗨～",
+          "在呢！",
+          "叫我？",
+          "看看我呗 ✨",
+          "今天也要加油呀"
+        ],
+        "openingGreeting": "",
+        "openingGreetingDelayMs": 650,
+        "openingGreetingDurationSec": 4.5,
+        "featureTips": [
+          "可以使用飞书哦，多端同步很方便～",
+          "在设置里可以配置自己的 api_key",
+          "支持语音输入，点麦克风试试",
+          "上传图片或文档，我可以一起读"
+        ],
+        "featureTipDurationSec": 3.5
+      }
+    },
+    {
+      "id": "char_1774496088743",
+      "name": "4",
+      "modelUrl": "/static/mascot/models/upload_1774496103_e6d4fb01/haru/runtime/haru.model3.json",
+      "modelCandidates": [
+        "/static/mascot/models/upload_1774496103_e6d4fb01/haru/runtime/haru.model3.json"
+      ],
+      "width": 210,
+      "height": 246,
+      "behavior": {
+        "greetIntervalSecMin": 12,
+        "greetIntervalSecMax": 26,
+        "greetProbability": 0.42,
+        "greetLines": [
+          "嗨～",
+          "在呢！",
+          "叫我？",
+          "看看我呗 ✨",
+          "今天也要加油呀"
+        ],
+        "openingGreeting": "",
+        "openingGreetingDelayMs": 650,
+        "openingGreetingDurationSec": 4.5,
+        "featureTips": [
+          "可以使用飞书哦，多端同步很方便～",
+          "在设置里可以配置自己的 api_key",
+          "支持语音输入，点麦克风试试",
+          "上传图片或文档，我可以一起读"
+        ],
+        "featureTipDurationSec": 3.5
+      }
+    },
+    {
+      "id": "char_1774496146178",
+      "name": "5",
+      "modelUrl": "/static/mascot/models/upload_1774496153_ef34327d/hibiki/runtime/hibiki.model3.json",
+      "modelCandidates": [
+        "/static/mascot/models/upload_1774496153_ef34327d/hibiki/runtime/hibiki.model3.json"
+      ],
+      "width": 210,
+      "height": 246,
+      "behavior": {
+        "greetIntervalSecMin": 12,
+        "greetIntervalSecMax": 26,
+        "greetProbability": 0.42,
+        "greetLines": [
+          "嗨～",
+          "在呢！",
+          "叫我？",
+          "看看我呗 ✨",
+          "今天也要加油呀"
+        ],
+        "openingGreeting": "",
+        "openingGreetingDelayMs": 650,
+        "openingGreetingDurationSec": 4.5,
+        "featureTips": [
+          "可以使用飞书哦，多端同步很方便～",
+          "在设置里可以配置自己的 api_key",
+          "支持语音输入，点麦克风试试",
+          "上传图片或文档，我可以一起读"
+        ],
+        "featureTipDurationSec": 3.5
+      }
+    },
+    {
+      "id": "char_1774496174789",
+      "name": "6",
+      "modelUrl": "/static/mascot/models/upload_1774496183_003904a1/Epsilon/runtime/Epsilon.model3.json",
+      "modelCandidates": [
+        "/static/mascot/models/upload_1774496183_003904a1/Epsilon/runtime/Epsilon.model3.json"
+      ],
+      "width": 210,
+      "height": 246,
+      "behavior": {
+        "greetIntervalSecMin": 12,
+        "greetIntervalSecMax": 26,
+        "greetProbability": 0.42,
+        "greetLines": [
+          "嗨～",
+          "在呢！",
+          "叫我？",
+          "看看我呗 ✨",
+          "今天也要加油呀"
+        ],
+        "openingGreeting": "",
+        "openingGreetingDelayMs": 650,
+        "openingGreetingDurationSec": 4.5,
+        "featureTips": [
+          "可以使用飞书哦，多端同步很方便～",
+          "在设置里可以配置自己的 api_key",
+          "支持语音输入，点麦克风试试",
+          "上传图片或文档，我可以一起读"
+        ],
+        "featureTipDurationSec": 3.5
+      }
+    },
+    {
+      "id": "char_1774520600393",
+      "name": "7",
+      "modelUrl": "/static/mascot/models/upload_1774520611_ec2dacf5/rice_pro_zh/runtime/rice_pro_t03.model3.json",
+      "modelCandidates": [
+        "/static/mascot/models/upload_1774520611_ec2dacf5/rice_pro_zh/runtime/rice_pro_t03.model3.json"
+      ],
+      "width": 250,
+      "height": 260,
+      "behavior": {
+        "greetIntervalSecMin": 12,
+        "greetIntervalSecMax": 26,
+        "greetProbability": 0.42,
+        "greetLines": [
+          "嗨～",
+          "在呢！",
+          "叫我？",
+          "看看我呗 ✨",
+          "今天也要加油呀"
+        ],
+        "openingGreeting": "",
+        "openingGreetingDelayMs": 650,
+        "openingGreetingDurationSec": 4.5,
+        "featureTips": [
+          "可以使用飞书哦，多端同步很方便～",
+          "在设置里可以配置自己的 api_key",
+          "支持语音输入，点麦克风试试",
+          "上传图片或文档，我可以一起读"
+        ],
+        "featureTipDurationSec": 3.5
+      }
+    },
+    {
+      "id": "char_1774521589719",
+      "name": "8",
+      "modelUrl": "/static/mascot/models/upload_1774521608_67e9074f/miku/runtime/miku.model3.json",
+      "modelCandidates": [
+        "/static/mascot/models/upload_1774521608_67e9074f/miku/runtime/miku.model3.json"
+      ],
+      "width": 250,
+      "height": 260,
+      "behavior": {
+        "greetIntervalSecMin": 12,
+        "greetIntervalSecMax": 26,
+        "greetProbability": 0.42,
+        "greetLines": [
+          "嗨～",
+          "在呢！",
+          "叫我？",
+          "看看我呗 ✨",
+          "今天也要加油呀"
+        ],
+        "openingGreeting": "",
+        "openingGreetingDelayMs": 650,
+        "openingGreetingDurationSec": 4.5,
+        "featureTips": [
+          "可以使用飞书哦，多端同步很方便～",
+          "在设置里可以配置自己的 api_key",
+          "支持语音输入，点麦克风试试",
+          "上传图片或文档，我可以一起读"
+        ],
+        "featureTipDurationSec": 3.5
+      }
+    },
+    {
+      "id": "char_1774521631416",
+      "name": "9",
+      "modelUrl": "/static/mascot/models/upload_1774521642_aaf3682e/hiyori_free_zh/runtime/hiyori_free_t08.model3.json",
+      "modelCandidates": [
+        "/static/mascot/models/upload_1774521642_aaf3682e/hiyori_free_zh/runtime/hiyori_free_t08.model3.json"
+      ],
+      "width": 250,
+      "height": 260,
+      "behavior": {
+        "greetIntervalSecMin": 12,
+        "greetIntervalSecMax": 26,
+        "greetProbability": 0.42,
+        "greetLines": [
+          "嗨～",
+          "在呢！",
+          "叫我？",
+          "看看我呗 ✨",
+          "今天也要加油呀"
+        ],
+        "openingGreeting": "",
+        "openingGreetingDelayMs": 650,
+        "openingGreetingDurationSec": 4.5,
+        "featureTips": [
+          "可以使用飞书哦，多端同步很方便～",
+          "在设置里可以配置自己的 api_key",
+          "支持语音输入，点麦克风试试",
+          "上传图片或文档，我可以一起读"
+        ],
+        "featureTipDurationSec": 3.5
+      }
+    }
+  ]
+}

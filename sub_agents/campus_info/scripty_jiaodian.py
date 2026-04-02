@@ -13,6 +13,7 @@ from bs4 import BeautifulSoup
 
 from Config.api_key_config import get_simple_client
 from Logs.logs import setup_logging
+from token_consume import token_tracker
 
 logger = setup_logging()
 
@@ -237,6 +238,7 @@ def search_jiaodian_news(query_text: str, top_k: int = 3) -> List[Dict]:
             input=all_texts,
             model=EMBEDDING_MODEL
         )
+        token_tracker.record("campus_info.scripty_jiaodian.embedding", response, call_type="embedding")
     except Exception as e:
         logger.error("Embedding 失败: %s", e)
         return []

@@ -11,6 +11,7 @@ import requests
 from Config.api_key_config import get_simple_client, get_simple_config
 from General_functions.utils import resolve_and_validate_path
 from Logs.logs import setup_logging
+from token_consume import token_tracker
 
 logger = setup_logging()
 
@@ -100,6 +101,7 @@ def call_image_ocr(
             ],
             max_tokens=1000,
         )
+        token_tracker.record("Tool.image_ocr.analyze_image", response)
         return response.choices[0].message.content or ""
     except Exception as exc:
         logger.error("识别失败: %s", exc)

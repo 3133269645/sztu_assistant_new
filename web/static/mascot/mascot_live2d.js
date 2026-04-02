@@ -5,8 +5,23 @@
 (function () {
     'use strict';
 
-    var CONFIG_URL = '/static/mascot/config.json';
+    var EFFECTIVE_CONFIG_URL = '/api/mascot_effective_config';
+    var STATIC_CONFIG_FALLBACK = '/static/mascot/config.json';
     var BUNDLE_URL = '/static/mascot/bundle/mascot_live2d.bundle.js';
+
+    function loadMascotConfig() {
+        return fetch(EFFECTIVE_CONFIG_URL)
+            .then(function (r) {
+                if (!r.ok) throw new Error('api');
+                return r.json();
+            })
+            .catch(function () {
+                return fetch(STATIC_CONFIG_FALLBACK).then(function (r2) {
+                    if (!r2.ok) throw new Error('static');
+                    return r2.json();
+                });
+            });
+    }
 
     function randRange(a, b) {
         return a + Math.random() * (b - a);
@@ -359,7 +374,7 @@
         width: 208,
         height: 244,
         behavior: {
-            openingGreeting: '欢迎使用浪子助手，你的专门校园ai~',
+            openingGreeting: '',
             openingGreetingDelayMs: 650,
             openingGreetingDurationSec: 4.5,
             featureTips: [
@@ -376,22 +391,22 @@
         },
     };
 
+    function bootMascotInstance(rail, cfg) {
+        if (!cfg.modelUrl || !String(cfg.modelUrl).trim()) {
+            throw new Error('no modelUrl');
+        }
+        var m = new MascotLive2D(rail, cfg);
+        window.__sztuMascotInstance = m;
+        m.start();
+    }
+
     function boot() {
         var rail = document.getElementById('chatMascotRail');
         if (!rail) return;
 
-        fetch(CONFIG_URL)
-            .then(function (r) {
-                if (!r.ok) throw new Error('config');
-                return r.json();
-            })
+        loadMascotConfig()
             .then(function (cfg) {
-                if (!cfg.modelUrl || !String(cfg.modelUrl).trim()) {
-                    throw new Error('no modelUrl');
-                }
-                var m = new MascotLive2D(rail, cfg);
-                window.__sztuMascotInstance = m;
-                m.start();
+                bootMascotInstance(rail, cfg);
             })
             .catch(function () {
                 var m = new MascotLive2D(rail, DEFAULT_CFG);
@@ -405,6 +420,25 @@
             if (inst && typeof inst.triggerOpeningGreeting === 'function') {
                 inst.triggerOpeningGreeting();
             }
+        };
+        /** 保存看板娘设置后调用：重新拉取服务端配置并重建 Live2D */
+        window.sztuMascot.reload = function () {
+            var rail2 = document.getElementById('chatMascotRail');
+            if (!rail2) return;
+            var inst = window.__sztuMascotInstance;
+            if (inst && typeof inst.destroy === 'function') {
+                inst.destroy();
+            }
+            window.__sztuMascotInstance = null;
+            loadMascotConfig()
+                .then(function (cfg) {
+                    bootMascotInstance(rail2, cfg);
+                })
+                .catch(function () {
+                    var m = new MascotLive2D(rail2, DEFAULT_CFG);
+                    window.__sztuMascotInstance = m;
+                    m.start();
+                });
         };
     }
 

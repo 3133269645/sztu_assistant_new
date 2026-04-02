@@ -11,6 +11,8 @@
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
 <body>
+    <!-- React Bits Orb 全屏背景（着色器与 Orb-JS-CSS 同源，见 static/orb-background.js） -->
+    <div id="orbBackground" class="orb-background-layer" aria-hidden="true"></div>
     <!-- 未配置 API 时全屏强提示，禁用对话 -->
     <div class="api-config-required-overlay" id="apiConfigRequiredOverlay" style="display: none;">
         <div class="api-config-required-box">
@@ -19,9 +21,10 @@
             <button type="button" class="save-btn" id="openApiConfigBtn"><i class="fas fa-cog"></i> 打开 API 配置</button>
         </div>
     </div>
-    <div class="app-container">
-        <!-- Sidebar -->
-        <div class="sidebar">
+    <div class="app-container" id="appContainer">
+        <!-- Sidebar：外层 shell 用于在收起宽度为 0 时仍放置右侧折叠钮 -->
+        <div class="sidebar-shell">
+        <aside class="sidebar" id="sidebarPanel" aria-label="会话与历史">
             <div class="brand">
                 <div class="brand-row">
                     <div class="logo" id="brandLogo">🤖</div>
@@ -50,9 +53,9 @@
 
             <div class="history-section">
                 <div class="section-title">🕒 历史记录</div>
-                <div class="history-subhead">网页对话</div>
+                <div class="history-subhead">网页对话 <span class="history-subhead-hint" title="按会话保存 Tokens，删除对话即清除">· Token</span></div>
                 <div class="history-list" id="historyListWeb"></div>
-                <div class="history-subhead history-subhead--feishu">飞书对话</div>
+                <div class="history-subhead history-subhead--feishu">飞书对话 <span class="history-subhead-hint" title="与网页相同：按会话保存 Tokens，删除对话即清除">· Token</span></div>
                 <div class="history-list" id="historyListFeishu"></div>
             </div>
             
@@ -61,10 +64,14 @@
                     <i class="fas fa-trash-alt"></i> 清空
                 </button>
             </div>
+        </aside>
         </div>
 
         <!-- Main Chat Area -->
         <div class="main-chat">
+            <button type="button" class="sidebar-toggle-btn" id="sidebarToggleBtn" title="收起侧栏" aria-expanded="true" aria-controls="sidebarPanel">
+                <i class="fas fa-chevron-left" aria-hidden="true"></i>
+            </button>
             <div class="chat-header">
                 <!-- Hidden select for JS: fast | pro | plan -->
                 <select id="planModeSelect" style="display: none;">
@@ -92,11 +99,24 @@
                     </div>
                 </div>
                 <div class="chat-header-right">
-                    <div class="context-length-wrap" id="contextLengthWrap" title="当前对话上下文长度，建议不超过 8000 字">
+                    <div class="tokens-log-wrap">
+                        <button type="button" class="tokens-log-btn" id="tokensLogBtn" title="Tokens 用量日志" aria-expanded="false" aria-haspopup="dialog">
+                            <i class="fas fa-coins" aria-hidden="true"></i>
+                            <span class="tokens-log-btn-label">Tokens</span>
+                        </button>
+                        <div class="tokens-log-popover" id="tokensLogPopover" role="dialog" aria-label="Tokens 用量日志" hidden>
+                            <div class="tokens-log-popover-header">
+                                <span>用量日志</span>
+                                <button type="button" class="tokens-log-close" id="tokensLogPopoverClose" aria-label="关闭"><i class="fas fa-times"></i></button>
+                            </div>
+                            <div class="tokens-log-popover-body" id="tokensLogList"></div>
+                        </div>
+                    </div>
+                    <div class="context-length-wrap" id="contextLengthWrap" title="当前对话上下文长度，建议不超过 20000 字">
                         <div class="context-length-bar">
                             <div class="context-length-fill" id="contextLengthFill"></div>
                         </div>
-                        <span class="context-length-text" id="contextLengthText">0 / 8000</span>
+                        <span class="context-length-text" id="contextLengthText">0 / 20000</span>
                         <div class="context-length-warn" id="contextLengthWarn" style="display: none;">建议新建对话框</div>
                     </div>
                 </div>
@@ -104,16 +124,7 @@
 
             <div class="chat-messages-wrap">
                 <div class="chat-messages" id="chatContainer">
-                    <div class="welcome-screen" id="welcomeScreen">
-                        <h1>🎓 欢迎使用 SZTU 智能助手</h1>
-                        <p>我是浪子，你的校园生活 AI 伙伴。</p>
-                        <div class="quick-prompts">
-                            <button onclick="sendQuickPrompt('最新校园新闻有哪些？')">📰 最新校园新闻</button>
-                            <button onclick="sendQuickPrompt('查询图书馆藏书')">📚 图书馆藏书</button>
-                            <button onclick="sendQuickPrompt('帮我查一下成绩')">🎓 查询成绩</button>
-                            <button onclick="sendQuickPrompt('今天食堂有什么菜？')">🍽️ 食堂菜单</button>
-                        </div>
-                    </div>
+                    <div class="welcome-screen welcome-screen--minimal" id="welcomeScreen"></div>
                     <!-- Messages will be injected here -->
                 </div>
                 <!-- Plan 模式：需要用户补充信息时显示的侧边面板，与主输入框分离 -->
@@ -154,7 +165,7 @@
                         <input type="file" id="imageFileInput" accept="image/*" style="display: none;">
                         <input type="file" id="docFileInput" accept=".txt,.csv,.docx,.md,.json,.doc" style="display: none;">
                         
-                        <textarea id="chatInput" placeholder="输入你的问题..." rows="1"></textarea>
+                        <textarea id="chatInput" placeholder="输入你的问题…（可粘贴图片或文档）" rows="1"></textarea>
                         
                         <button class="attach-btn" id="voiceBtn" title="按住说话">
                             <i class="fas fa-microphone"></i>
@@ -170,6 +181,18 @@
                 </div>
                 <aside class="chat-mascot-rail" id="chatMascotRail" aria-hidden="true"></aside>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tokens 用量明细 -->
+    <div class="modal" id="tokensLogDetailModal" style="display: none;">
+        <div class="modal-content modal-content-tokens-detail">
+            <div class="modal-header">
+                <h2><i class="fas fa-layer-group"></i> Token 明细</h2>
+                <button class="close-btn" id="closeTokensLogDetailBtn" type="button">&times;</button>
+            </div>
+            <div class="modal-body tokens-detail-body" id="tokensLogDetailBody">
             </div>
         </div>
     </div>
@@ -301,6 +324,9 @@
                     <button class="settings-tab-btn" data-tab="feishu">
                         <i class="fas fa-comments"></i> 飞书
                     </button>
+                    <button class="settings-tab-btn" data-tab="mascot">
+                        <i class="fas fa-user-astronaut"></i> 看板娘
+                    </button>
                 </div>
 
                 <!-- Content Area -->
@@ -393,6 +419,134 @@
                         </div>
                     </div>
 
+                    <div id="tab-mascot" class="settings-tab-pane">
+                        <div class="settings-section settings-section--mascot">
+                            <h3><i class="fas fa-user-astronaut"></i> 看板娘</h3>
+
+                            <div class="api-block mascot-block-span">
+                                <h4><i class="fas fa-eye"></i> 当前展示</h4>
+                                <div class="mascot-current-use-card" id="mascotCurrentUseCard">
+                                    <div class="mascot-current-use-badge">页面展示</div>
+                                    <div class="mascot-current-use-name" id="mascotCurrentUseName">—</div>
+                                    <div class="mascot-current-use-id" id="mascotCurrentUseId"></div>
+                                </div>
+                            </div>
+
+                            <div class="api-block mascot-block-span mascot-mgmt-block">
+                                <h4><i class="fas fa-users"></i> 角色</h4>
+                                <div class="form-group mascot-form-group--select">
+                                    <label>编辑对象</label>
+                                    <div class="mascot-drawer-select" id="mascotManageSelectWrap">
+                                        <select id="mascotManageSelect" class="mascot-select-native" tabindex="-1" aria-hidden="true"></select>
+                                        <button type="button" class="mascot-drawer-select__trigger" id="mascotManageSelectTrigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="mascotManageSelectPanel">
+                                            <span class="mascot-drawer-select__value" id="mascotManageSelectValue">—</span>
+                                            <span class="mascot-drawer-select__caret" aria-hidden="true"></span>
+                                        </button>
+                                        <div class="mascot-drawer-select__panel" id="mascotManageSelectPanel" role="presentation">
+                                            <div class="mascot-drawer-select__scroller" role="listbox">
+                                                <div class="mascot-drawer-select__inner"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="mascot-inline-actions mascot-inline-actions--split">
+                                    <div class="mascot-actions-left">
+                                        <button type="button" class="mascot-btn-secondary" id="mascotAddCharBtn">新建</button>
+                                        <button type="button" class="mascot-btn-secondary" id="mascotDupCharBtn">复制</button>
+                                        <button type="button" class="mascot-btn-secondary mascot-btn-danger" id="mascotDelCharBtn">删除</button>
+                                    </div>
+                                    <button type="button" class="mascot-btn-apply-page" id="mascotApplyActiveBtn">
+                                        <i class="fas fa-desktop"></i> 设为页面展示
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="api-blocks api-blocks-mascot">
+                                <div class="api-block">
+                                    <h4><i class="fas fa-cube"></i> 模型</h4>
+                                    <div class="form-group">
+                                        <label>名称</label>
+                                        <input type="text" id="mascotCharName" placeholder="显示名称" maxlength="80">
+                                    </div>
+                                    <div class="form-group mascot-form-group--select">
+                                        <label>模型文件</label>
+                                        <div class="mascot-model-row">
+                                            <button type="button" class="mascot-btn-apply-model" id="mascotApplyModelBtn">
+                                                <i class="fas fa-check"></i> 应用
+                                            </button>
+                                            <div class="mascot-drawer-select mascot-drawer-select--grow" id="mascotModelSelectWrap">
+                                                <select id="mascotModelSelect" class="mascot-select-native" tabindex="-1" aria-hidden="true" aria-label="选择模型"></select>
+                                                <button type="button" class="mascot-drawer-select__trigger" id="mascotModelSelectTrigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="mascotModelSelectPanel">
+                                                    <span class="mascot-drawer-select__value" id="mascotModelSelectValue">—</span>
+                                                    <span class="mascot-drawer-select__caret" aria-hidden="true"></span>
+                                                </button>
+                                                <div class="mascot-drawer-select__panel" id="mascotModelSelectPanel" role="presentation">
+                                                    <div class="mascot-drawer-select__scroller" role="listbox">
+                                                        <div class="mascot-drawer-select__inner"></div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>导入</label>
+                                        <div class="mascot-upload-model-row">
+                                            <input type="file" id="mascotModelZipInput" accept=".zip,application/zip" style="display:none">
+                                            <button type="button" class="mascot-btn-upload-zip" id="mascotUploadModelBtn">
+                                                <i class="fas fa-file-archive"></i> ZIP
+                                            </button>
+                                            <input type="file" id="mascotModelFolderInput" webkitdirectory multiple style="display:none">
+                                            <button type="button" class="mascot-btn-upload-folder" id="mascotUploadModelFolderBtn">
+                                                <i class="fas fa-folder-open"></i> 文件夹
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="form-row">
+                                        <div class="form-group half">
+                                            <label>画布宽 (px)</label>
+                                            <input type="number" class="mascot-num-input" id="mascotWidth" min="80" max="800" step="any">
+                                        </div>
+                                        <div class="form-group half">
+                                            <label>画布高 (px)</label>
+                                            <input type="number" class="mascot-num-input" id="mascotHeight" min="80" max="1200" step="any">
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="api-block mascot-copy-block">
+                                    <h4><i class="fas fa-comment-dots"></i> 文案</h4>
+                                    <div class="form-group">
+                                        <label>开场</label>
+                                        <textarea id="mascotOpeningGreeting" class="mascot-settings-textarea mascot-settings-textarea--compact" rows="2" placeholder="每行一条，随机"></textarea>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>搭讪</label>
+                                        <textarea id="mascotGreetLines" class="mascot-settings-textarea mascot-settings-textarea--compact" rows="3" placeholder="每行一条"></textarea>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>点击提示</label>
+                                        <textarea id="mascotFeatureTips" class="mascot-settings-textarea mascot-settings-textarea--compact" rows="3" placeholder="每行一条"></textarea>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="api-block mascot-block-span">
+                                <h4><i class="fas fa-clock"></i> 时间</h4>
+                                <div class="mascot-num-grid">
+                                    <div class="form-group"><label>开场延迟 (ms)</label><input type="number" class="mascot-num-input" id="mascotOpenDelayMs" min="0" max="60000" step="any"></div>
+                                    <div class="form-group"><label>开场展示 (秒)</label><input type="number" class="mascot-num-input" id="mascotOpenDurSec" min="0.5" max="60" step="any"></div>
+                                    <div class="form-group"><label>点击提示展示 (秒)</label><input type="number" class="mascot-num-input" id="mascotFeatTipDurSec" min="0.5" max="60" step="any"></div>
+                                    <div class="form-group"><label>搭讪间隔最小 (秒)</label><input type="number" class="mascot-num-input" id="mascotGreetIntMin" min="1" max="600" step="any"></div>
+                                    <div class="form-group"><label>搭讪间隔最大 (秒)</label><input type="number" class="mascot-num-input" id="mascotGreetIntMax" min="1" max="600" step="any"></div>
+                                    <div class="form-group"><label>搭讪概率 (0–1)</label><input type="number" class="mascot-num-input" id="mascotGreetProb" min="0" max="1" step="any"></div>
+                                </div>
+                            </div>
+
+                            <button type="button" class="save-btn" id="saveMascotSettingsBtn">
+                                <i class="fas fa-save"></i> 保存
+                            </button>
+                        </div>
+                    </div>
+
                     <!-- Business Config Form (Wraps Model, RAG, Tools) -->
                     <form id="settingsForm" style="display: contents;">
                         
@@ -431,16 +585,58 @@
                                     <label>技大焦点新闻爬虫 - 起始页码</label>
                                     <input type="number" name="JIAODIAN_START_PAGE" min="1" placeholder="111">
                                 </div>
-                                <div class="form-group">
-                                    <label>CMD 工具允许的工作目录 (逗号分隔)</label>
-                                    <input type="text" name="ALLOWED_CMD_DIRS" placeholder="data, static/temp_docs, ...">
-                                    <p class="form-hint" style="margin-top:4px;">限制 Agent 只能在这些目录下执行文件操作，增强安全性。</p>
+                                <div class="form-group tools-cmd-dirs-block">
+                                    <label>CMD 允许目录</label>
+                                    <input type="hidden" name="ALLOWED_CMD_DIRS" id="allowedCmdDirsInput" value="">
+                                    <div class="tools-dir-tree-card">
+                                        <div class="tools-dir-tree-head">
+                                            <span class="tools-dir-tree-title">项目目录树</span>
+                                            <button type="button" class="tools-dir-tree-refresh" id="projectFolderTreeRefreshBtn" title="重新扫描">
+                                                <i class="fas fa-sync-alt"></i> 刷新
+                                            </button>
+                                        </div>
+                                        <p class="tools-dir-tree-hint">点击文件夹名称切换允许（绿色为已加入允许列表）；左侧箭头展开/收起子目录。</p>
+                                        <div id="projectFolderTreeMount" class="tools-dir-tree-mount" aria-live="polite"></div>
+                                        <div id="projectFolderTreeError" class="tools-dir-tree-error" style="display:none;"></div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
 
                         <!-- Skill 版块：开关控制是否注册给 Master，参数来自各 Skill 目录 config.jsonl + 用户覆盖 -->
                         <div id="tab-skills" class="settings-tab-pane">
+                            <div class="settings-section settings-section-skills">
+                                <h3><i class="fas fa-plus-circle"></i> 新建 Skill（交给助手构建）</h3>
+                                <p class="form-hint">填写需求说明并可选上传 txt/md/py 等附件；保存后文件会落在 <code>skill/run_skill_constructor/pending/</code> 下。点击下方按钮将**预填对话**，发送后主助手可调用 <strong>Skill「run_skill_constructor」</strong> 或子助手 <code>skill_constructor</code> 执行流水线（请确保「工具设置」中已允许 <code>skill</code> 目录）。</p>
+                                <div class="form-group">
+                                    <label>需求说明</label>
+                                    <textarea id="skillPendingDescription" class="settings-textarea" rows="4" placeholder="例如：新增一个查询图书馆借阅的 Skill，需要……"></textarea>
+                                </div>
+                                <div class="form-group">
+                                    <label>附件（可选，多选）</label>
+                                    <div class="skill-pending-upload-row">
+                                        <input type="file" id="skillPendingFiles" multiple style="display:none">
+                                        <button type="button" class="skill-pending-upload-btn" id="skillPendingFilesBtn" title="选择本地文件">
+                                            <i class="fas fa-file-upload"></i> 选择附件
+                                        </button>
+                                        <button type="button" class="skill-pending-upload-clear" id="skillPendingFilesClear" style="display:none" title="清除已选附件">清除</button>
+                                        <span class="skill-pending-files-summary" id="skillPendingFilesSummary">未选择文件</span>
+                                    </div>
+                                    <p class="form-hint skill-pending-upload-hint">支持 txt、md、py、json 等；可多选。</p>
+                                </div>
+                                <button type="button" class="save-btn" id="skillPendingSubmitBtn">
+                                    <i class="fas fa-upload"></i> 保存需求并生成助手指令
+                                </button>
+                                <div id="skillPendingResult" class="skill-pending-result" style="display:none;">
+                                    <p class="form-hint skill-pending-meta"></p>
+                                    <label class="skill-pending-label">发给助手的消息（可编辑后发送）</label>
+                                    <textarea id="skillPendingChatMessage" class="settings-textarea" rows="5" placeholder="提交需求后将自动生成，可直接修改再发送"></textarea>
+                                    <div class="skill-pending-actions">
+                                        <button type="button" class="save-btn" id="skillPendingCopyBtn"><i class="fas fa-copy"></i> 复制</button>
+                                        <button type="button" class="save-btn" id="skillPendingFillChatBtn"><i class="fas fa-comment-dots"></i> 填入对话并关闭设置</button>
+                                    </div>
+                                </div>
+                            </div>
                             <div class="settings-section settings-section-skills">
                                 <h3><i class="fas fa-layer-group"></i> Skill 插件</h3>
                                 <p class="form-hint">关闭开关后该 Skill 不会出现在主模型的工具列表中。展开「参数配置」可编辑该 Skill 在 <code>config.jsonl</code> 中定义的项（保存后立即生效于下一轮对话）。</p>
@@ -475,6 +671,11 @@
                                     <label>Agent 对话接口地址</label>
                                     <input type="text" name="feishu_agent_chat_url" id="feishuAgentChatUrl" placeholder="http://127.0.0.1:8000/api/chat">
                                 </div>
+                                <div class="form-group">
+                                    <label>历史对话消息数量</label>
+                                    <input type="number" name="feishu_history_message_count" id="feishuHistoryMessageCount" min="1" max="50" step="1" value="3" title="取最近若干条用户/助手消息作为上下文">
+                                    <p class="form-hint" style="margin-top:4px;">向 Agent 发送请求时，从本地飞书会话中附带最近若干条消息（不含本轮输入），默认 3，可调大以加强长上下文。</p>
+                                </div>
                                 <button type="button" class="save-btn" id="saveFeishuConfigBtn">
                                     <i class="fas fa-save"></i> 保存飞书配置
                                 </button>
@@ -489,6 +690,46 @@
                         </div>
                     </form>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 看板娘：新增角色（名称 + 可选文件夹） -->
+    <div class="modal" id="mascotAddCharModal" style="display: none;">
+        <div class="modal-content modal-content-mascot-name modal-content-mascot-add">
+            <div class="modal-header mascot-name-modal-header">
+                <h2 id="mascotAddCharModalTitle">新增角色</h2>
+                <button type="button" class="close-btn" id="mascotAddCharClose" aria-label="关闭">&times;</button>
+            </div>
+            <div class="mascot-name-modal-body">
+                <label class="mascot-name-modal-label" for="mascotAddCharName">角色名称</label>
+                <input type="text" id="mascotAddCharName" class="mascot-name-modal-input" maxlength="80" placeholder="将显示在列表中" autocomplete="off" />
+                <label class="mascot-name-modal-label" for="mascotAddCharFolderInput" style="margin-top:14px;">模型文件夹（可选）</label>
+                <input type="file" id="mascotAddCharFolderInput" webkitdirectory multiple style="display:none" />
+                <button type="button" class="mascot-btn-secondary" id="mascotAddCharPickFolderBtn" style="margin-top:4px;">选择文件夹…</button>
+                <p class="form-hint" style="margin-top:8px;">若选择文件夹，将上传并解析其中的 <code>*.model3.json</code> 作为新角色；不选则复制当前选中角色的配置。</p>
+            </div>
+            <div class="mascot-name-modal-footer">
+                <button type="button" class="mascot-name-modal-btn-cancel" id="mascotAddCharCancel">取消</button>
+                <button type="button" class="mascot-name-modal-btn-ok" id="mascotAddCharOk">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 看板娘：新增/复制角色名称（自建弹窗，避免浏览器 prompt） -->
+    <div class="modal" id="mascotNameModal" style="display: none;">
+        <div class="modal-content modal-content-mascot-name">
+            <div class="modal-header mascot-name-modal-header">
+                <h2 id="mascotNameModalTitle">输入角色名称</h2>
+                <button type="button" class="close-btn" id="mascotNameModalClose" aria-label="关闭">&times;</button>
+            </div>
+            <div class="mascot-name-modal-body">
+                <label class="mascot-name-modal-label" id="mascotNameModalLabel" for="mascotNameModalInput">角色名称</label>
+                <input type="text" id="mascotNameModalInput" class="mascot-name-modal-input" maxlength="80" placeholder="请输入名称" autocomplete="off" />
+            </div>
+            <div class="mascot-name-modal-footer">
+                <button type="button" class="mascot-name-modal-btn-cancel" id="mascotNameModalCancel">取消</button>
+                <button type="button" class="mascot-name-modal-btn-ok" id="mascotNameModalOk">确定</button>
             </div>
         </div>
     </div>
@@ -514,6 +755,7 @@
     <script src="/static/mascot/cubism_core/live2dcubismcore.min.js"></script>
     <script src="/static/mascot/bundle/mascot_live2d.bundle.js"></script>
     <script src="/static/mascot/mascot_live2d.js"></script>
+    <script type="module" src="/static/orb-background.js"></script>
     <script src="/static/script.js"></script>
 </body>
 </html>

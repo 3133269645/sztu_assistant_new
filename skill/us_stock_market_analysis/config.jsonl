@@ -1,0 +1,1 @@
+{"default_benchmark_indices": ["^GSPC", "^IXIC", "^DJI"], "default_period": "3mo", "default_output_language": "zh-CN", "data_source": "Yahoo Finance via yfinance", "risk_warning_template": "行情数据可能延迟，分析仅供参考，不构成任何投资建议。", "history_interval": "1d", "max_symbol_candidates": 5, "timeout_seconds": 15}

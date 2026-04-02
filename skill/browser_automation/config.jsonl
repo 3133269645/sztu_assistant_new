@@ -1,0 +1,10 @@
+{"default_site":"baidu"}
+{"timeout_ms":30000,"retries":1,"retry_backoff_ms":500,"task_retries":1}
+{"phase_timeout":{"navigation_ms":12000,"searchbox_ms":8000,"submit_ms":5000,"verify_ms":8000}}
+{"networkidle_timeout_ms":4000,"wait_networkidle":true,"wait_networkidle_after_submit":false,"wait_dom_stable":true,"interactive_probe":{"timeout_ms":2500},"dom_stable":{"rounds":3,"interval_ms":250,"timeout_ms":5000}}
+{"trace":false,"trace_on_failure":true}
+{"random_delay":{"enabled":false,"min_ms":120,"max_ms":420}}
+{"artifacts_dir":"artifacts"}
+{"headless":false}
+{"screenshot_timeout_min_ms":30000}
+{"wait_timeout_min_ms":30000}

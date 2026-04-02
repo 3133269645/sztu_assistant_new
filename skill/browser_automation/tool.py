@@ -1,0 +1,66 @@
+# -*- coding: utf-8 -*-
+"""Thin entrypoint and tool registration for the browser_automation Skill."""
+
+from __future__ import annotations
+
+from script.browser_session import browser_close, browser_connect, browser_launch, page_new
+from script.capture_extract import page_extract, page_screenshot
+from script.element_query_wait import element_query, element_wait
+from script.interactions import element_click, element_hover, element_type, page_keyboard, page_scroll, sleep_random
+from script.navigation import page_goto
+from script.search_flow import open_and_search, search_from_instruction
+from script.search_intent import parse_search_intent
+from script.interactive_snapshot import page_interactive_snapshot, page_scroll_capture
+from script.visual_loop import visual_browser_run, visual_continue_on_page
+
+SKILL_ID = "browser_automation"
+
+TOOLS = [
+    {"type": "function", "function": {"name": "browser_launch", "description": "Launch a local Playwright browser and return session_id. **Defaults to visible window (headless=false)** so you can watch automation; pass headless=true for CI/servers. Other: UA, viewport, locale, timezone.", "parameters": {"type": "object", "properties": {"headless": {"type": "boolean"}, "browser": {"type": "string", "enum": ["chromium", "firefox", "webkit"]}, "user_agent": {"type": ["string", "null"]}, "viewport": {"type": ["object", "null"], "properties": {"width": {"type": "integer"}, "height": {"type": "integer"}}, "required": ["width", "height"]}, "proxy": {"type": ["object", "null"], "additionalProperties": {"type": "string"}}, "locale": {"type": ["string", "null"]}, "timezone": {"type": ["string", "null"]}, "slow_mo": {"type": ["integer", "null"]}, "stealth_level": {"type": ["integer", "null"]}}}}},
+    {"type": "function", "function": {"name": "browser_connect", "description": "Attach to an existing browser (minimal path: Chromium CDP; optional ws).", "parameters": {"type": "object", "properties": {"endpoint": {"type": "string"}, "connect_type": {"type": "string", "enum": ["cdp", "ws"]}}, "required": ["endpoint"]}}},
+    {"type": "function", "function": {"name": "browser_close", "description": "Close the session and release resources.", "parameters": {"type": "object", "properties": {"session_id": {"type": "string"}}, "required": ["session_id"]}}},
+    {"type": "function", "function": {"name": "page_new", "description": "Open a new tab in the session; returns page_id.", "parameters": {"type": "object", "properties": {"session_id": {"type": "string"}}, "required": ["session_id"]}}},
+    {"type": "function", "function": {"name": "page_goto", "description": "Navigate to URL (wait_until, timeout, retries).", "parameters": {"type": "object", "properties": {"page_id": {"type": "string"}, "url": {"type": "string"}, "wait_until": {"type": "string", "enum": ["load", "domcontentloaded", "networkidle"]}, "timeout_ms": {"type": ["integer", "null"]}, "retries": {"type": ["integer", "null"]}, "retry_backoff_ms": {"type": ["integer", "null"]}}, "required": ["page_id", "url"]}}},
+    {"type": "function", "function": {"name": "element_query", "description": "Query elements; returns count and summary for the first match (visibility, bbox, text).", "parameters": {"type": "object", "properties": {"page_id": {"type": "string"}, "selector_type": {"type": "string", "enum": ["css", "xpath", "text", "role"]}, "selector": {"type": ["string", "null"]}, "exact": {"type": "boolean"}, "role": {"type": ["string", "null"]}, "name": {"type": ["string", "null"]}, "timeout_ms": {"type": ["integer", "null"]}, "limit": {"type": "integer"}}, "required": ["page_id"]}}},
+    {"type": "function", "function": {"name": "element_wait", "description": "Wait for element state. For visible/enabled: waits attached → scroll into view → then visible (helps below-the-fold text). timeout_ms is floored to min 30s by default. Text in iframe needs frame-specific locator, not main page text=.", "parameters": {"type": "object", "properties": {"page_id": {"type": "string"}, "selector_type": {"type": "string", "enum": ["css", "xpath", "text", "role"]}, "selector": {"type": ["string", "null"]}, "exact": {"type": "boolean"}, "role": {"type": ["string", "null"]}, "name": {"type": ["string", "null"]}, "state": {"type": "string", "enum": ["attached", "detached", "visible", "hidden", "enabled"]}, "timeout_ms": {"type": ["integer", "null"]}, "retries": {"type": ["integer", "null"]}, "retry_backoff_ms": {"type": ["integer", "null"]}}, "required": ["page_id"]}}},
+    {"type": "function", "function": {"name": "element_click", "description": "Click an element: scroll → Playwright click → optional force → JS node.click() fallback (default on). js_click_only skips synthetic clicks. vision_fallback_on_failure runs vision on same tab if all DOM methods fail.", "parameters": {"type": "object", "properties": {"page_id": {"type": "string"}, "selector_type": {"type": "string", "enum": ["css", "xpath", "text", "role"]}, "selector": {"type": ["string", "null"]}, "exact": {"type": "boolean"}, "role": {"type": ["string", "null"]}, "name": {"type": ["string", "null"]}, "button": {"type": "string", "enum": ["left", "middle", "right"]}, "click_count": {"type": "integer"}, "force": {"type": "boolean"}, "timeout_ms": {"type": ["integer", "null"]}, "retries": {"type": ["integer", "null"]}, "retry_backoff_ms": {"type": ["integer", "null"]}, "js_click_fallback": {"type": "boolean"}, "js_click_only": {"type": "boolean"}, "vision_fallback_on_failure": {"type": "boolean"}, "vision_goal": {"type": ["string", "null"]}, "vision_max_steps": {"type": "integer"}}, "required": ["page_id"]}}},
+    {"type": "function", "function": {"name": "element_type", "description": "Type text into an input (clear_first, per-char delay).", "parameters": {"type": "object", "properties": {"page_id": {"type": "string"}, "selector_type": {"type": "string", "enum": ["css", "xpath", "text", "role"]}, "selector": {"type": ["string", "null"]}, "text": {"type": "string"}, "exact": {"type": "boolean"}, "role": {"type": ["string", "null"]}, "name": {"type": ["string", "null"]}, "clear_first": {"type": "boolean"}, "delay_ms_per_char": {"type": "integer"}, "timeout_ms": {"type": ["integer", "null"]}}, "required": ["page_id", "text"]}}},
+    {"type": "function", "function": {"name": "page_scroll", "description": "Scroll the page by mouse wheel; dx/dy in pixels.", "parameters": {"type": "object", "properties": {"page_id": {"type": "string"}, "dx": {"type": "integer"}, "dy": {"type": "integer"}}, "required": ["page_id"]}}},
+    {"type": "function", "function": {"name": "element_hover", "description": "Hover over an element.", "parameters": {"type": "object", "properties": {"page_id": {"type": "string"}, "selector_type": {"type": "string", "enum": ["css", "xpath", "text", "role"]}, "selector": {"type": ["string", "null"]}, "exact": {"type": "boolean"}, "role": {"type": ["string", "null"]}, "name": {"type": ["string", "null"]}, "timeout_ms": {"type": ["integer", "null"]}}, "required": ["page_id"]}}},
+    {"type": "function", "function": {"name": "page_keyboard", "description": "Send keys or shortcuts (comma-separated, e.g. 'Control+A,Backspace').", "parameters": {"type": "object", "properties": {"page_id": {"type": "string"}, "keys": {"type": "string"}}, "required": ["page_id", "keys"]}}},
+    {"type": "function", "function": {"name": "page_screenshot", "description": "Screenshot viewport, full page, or element; save under artifacts; optional base64. Uses min timeout 30s by default (Chromium waits for fonts); pass higher timeout_ms on slow pages. Animations disabled for stability.", "parameters": {"type": "object", "properties": {"page_id": {"type": "string"}, "full_page": {"type": "boolean"}, "selector_type": {"type": "string", "enum": ["css", "xpath", "text", "role"]}, "selector": {"type": ["string", "null"]}, "exact": {"type": "boolean"}, "role": {"type": ["string", "null"]}, "name": {"type": ["string", "null"]}, "timeout_ms": {"type": ["integer", "null"]}, "as_base64": {"type": "boolean"}}, "required": ["page_id"]}}},
+    {"type": "function", "function": {"name": "page_extract", "description": "Extract page or element content (text/html/inner_text/inner_html/attribute).", "parameters": {"type": "object", "properties": {"page_id": {"type": "string"}, "mode": {"type": "string", "enum": ["text", "html", "inner_text", "inner_html", "attribute"]}, "selector_type": {"type": "string", "enum": ["css", "xpath", "text", "role"]}, "selector": {"type": ["string", "null"]}, "exact": {"type": "boolean"}, "role": {"type": ["string", "null"]}, "name": {"type": ["string", "null"]}, "attribute": {"type": ["string", "null"]}, "timeout_ms": {"type": ["integer", "null"]}}, "required": ["page_id"]}}},
+    {"type": "function", "function": {"name": "sleep_random", "description": "Random sleep between min_ms and max_ms.", "parameters": {"type": "object", "properties": {"min_ms": {"type": "integer"}, "max_ms": {"type": "integer"}}}}},
+    {"type": "function", "function": {"name": "parse_search_intent", "description": "Rule-based: extract site / search_query from natural language (use verbatim spans; do not invent).", "parameters": {"type": "object", "properties": {"instruction": {"type": "string"}, "default_site": {"type": ["string", "null"]}}, "required": ["instruction"]}}},
+    {"type": "function", "function": {"name": "open_and_search", "description": "Strict flow: open site → find search box → type → submit → verify; optional home_url/start_url; failures return screenshots and structured logs.", "parameters": {"type": "object", "properties": {"session_id": {"type": "string"}, "site": {"type": "string"}, "search_query": {"type": "string"}, "headless": {"type": ["boolean", "null"]}, "timeout_ms": {"type": ["integer", "null"]}, "retries": {"type": ["integer", "null"]}, "verify": {"type": "boolean"}, "trace": {"type": ["boolean", "null"]}, "trace_on_failure": {"type": ["boolean", "null"]}, "home_url": {"type": ["string", "null"]}, "start_url": {"type": ["string", "null"]}}, "required": ["session_id", "site", "search_query"]}}},
+    {"type": "function", "function": {"name": "search_from_instruction", "description": "One-shot: parse_search_intent → browser_launch → open_and_search → browser_close.", "parameters": {"type": "object", "properties": {"instruction": {"type": "string"}, "default_site": {"type": ["string", "null"]}, "headless": {"type": ["boolean", "null"]}, "timeout_ms": {"type": ["integer", "null"]}, "retries": {"type": ["integer", "null"]}, "verify": {"type": "boolean"}, "trace": {"type": ["boolean", "null"]}}, "required": ["instruction"]}}},
+    {"type": "function", "function": {"name": "visual_browser_run", "description": "Vision loop: from url, screenshot + interactive DOM → model → CLICK/TYPE/SCROLL/tab switch/capture or DONE; standalone Playwright session, closed at end. Uses simple-task API; vision model defaults to gpt-4o (override with simple.vision_model in API settings).", "parameters": {"type": "object", "properties": {"goal": {"type": "string"}, "url": {"type": "string"}, "headless": {"type": "boolean"}, "max_steps": {"type": "integer"}}, "required": ["goal", "url"]}}},
+    {"type": "function", "function": {"name": "visual_continue_on_page", "description": "Vision loop on the **existing** session tab (same browser window as browser_launch, visible by default). Use when DOM click fails (menus, overlays, hidden items). Requires simple-task API; vision model defaults to gpt-4o (override with simple.vision_model).", "parameters": {"type": "object", "properties": {"page_id": {"type": "string"}, "goal": {"type": "string"}, "max_steps": {"type": "integer"}}, "required": ["page_id", "goal"]}}},
+    {"type": "function", "function": {"name": "page_interactive_snapshot", "description": "For an existing page: viewport PNG (base64) + interactive elements JSON (data-ai-id) + optional multi-tab context; no LLM call.", "parameters": {"type": "object", "properties": {"page_id": {"type": "string"}, "include_window_context": {"type": "boolean"}}, "required": ["page_id"]}}},
+    {"type": "function", "function": {"name": "page_scroll_capture", "description": "Scroll viewport and capture screens (default max 3) into artifacts/scroll_capture for long pages.", "parameters": {"type": "object", "properties": {"page_id": {"type": "string"}, "max_screens": {"type": "integer"}}, "required": ["page_id"]}}},
+]
+
+FUNCTION_REGISTRY = {
+    "browser_launch": browser_launch,
+    "browser_connect": browser_connect,
+    "browser_close": browser_close,
+    "page_new": page_new,
+    "page_goto": page_goto,
+    "element_query": element_query,
+    "element_wait": element_wait,
+    "element_click": element_click,
+    "element_type": element_type,
+    "page_scroll": page_scroll,
+    "element_hover": element_hover,
+    "page_keyboard": page_keyboard,
+    "page_screenshot": page_screenshot,
+    "page_extract": page_extract,
+    "sleep_random": sleep_random,
+    "parse_search_intent": parse_search_intent,
+    "open_and_search": open_and_search,
+    "search_from_instruction": search_from_instruction,
+    "visual_browser_run": visual_browser_run,
+    "visual_continue_on_page": visual_continue_on_page,
+    "page_interactive_snapshot": page_interactive_snapshot,
+    "page_scroll_capture": page_scroll_capture,
+}

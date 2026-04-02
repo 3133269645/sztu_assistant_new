@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "modelUrl": "/static/mascot/models/haru_greeter/runtime/haru_greeter_t05.model3.json",
+  "width": 210,
+  "height": 246,
+  "behavior": {
+    "greetIntervalSecMin": 12,
+    "greetIntervalSecMax": 26,
+    "greetProbability": 0.42,
+    "greetLines": ["嗨～", "在呢！", "叫我？", "看看我呗 ✨", "今天也要加油呀"],
+    "openingGreeting": "",
+    "openingGreetingDelayMs": 650,
+    "openingGreetingDurationSec": 4.5,
+    "featureTips": [
+      "可以使用飞书哦，多端同步很方便～",
+      "在设置里可以配置自己的 api_key",
+      "支持语音输入，点麦克风试试",
+      "上传图片或文档，我可以一起读"
+    ],
+    "featureTipDurationSec": 3.5
+  }
+}

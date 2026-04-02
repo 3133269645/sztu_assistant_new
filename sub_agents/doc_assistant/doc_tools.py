@@ -9,13 +9,23 @@ import io
 import re
 import datetime
 import logging
-from typing import Dict, List, Union
+from typing import Dict, List, Optional, Union
 
 from General_functions.utils import resolve_and_validate_path, resolve_project_path
+from Tool.run_cmd import path_is_under_allowed_cmd_dirs
 
 logger = logging.getLogger(__name__)
 
 SUPPORTED_EXTENSIONS = {".txt", ".csv", ".docx", ".md", ".json"}
+
+_DOC_ALLOWED_ERR = "路径不在 Web「工具设置」允许的 CMD 工作目录内；请用 run_cmd 在允许路径下准备目录，或请用户调整允许目录。"
+
+
+def _reject_if_not_allowed(abs_path: str) -> Optional[str]:
+    """若不允许则返回错误文案，否则返回 None。"""
+    if path_is_under_allowed_cmd_dirs(abs_path):
+        return None
+    return _DOC_ALLOWED_ERR
 
 
 def read_document(file_path: str) -> Dict[str, Union[str, bool]]:
@@ -29,6 +39,9 @@ def read_document(file_path: str) -> Dict[str, Union[str, bool]]:
         logger.warning("read_document 文件不存在或路径无效: %s", file_path)
         return {"success": False, "error": f"文件不存在: {file_path}"}
     file_path = resolved
+    denied = _reject_if_not_allowed(file_path)
+    if denied:
+        return {"success": False, "error": denied}
     logger.info("read_document 请求路径: %s, 存在: %s", file_path, True)
 
     ext = os.path.splitext(file_path)[1].lower()
@@ -71,7 +84,13 @@ def write_document(file_path: str, content: str, file_type: str = "") -> Dict[st
     支持格式：txt / csv / docx / md / json
     路径为相对路径时，基于项目根（sztu_new）解析。
     """
-    file_path = resolve_project_path(file_path)
+    resolved_write = resolve_project_path(file_path)
+    if resolved_write is None:
+        return {"success": False, "error": f"路径无效或超出项目根: {file_path}"}
+    file_path = resolved_write
+    denied = _reject_if_not_allowed(file_path)
+    if denied:
+        return {"success": False, "error": denied}
     ext = file_type.lower().strip() if file_type else os.path.splitext(file_path)[1].lower()
     if not ext.startswith("."):
         ext = "." + ext
@@ -117,6 +136,9 @@ def list_documents(directory: str = ".") -> Dict[str, Union[str, bool, list]]:
     if resolved is None:
         return {"success": False, "error": f"目录不存在: {directory}"}
     directory = resolved
+    denied = _reject_if_not_allowed(directory)
+    if denied:
+        return {"success": False, "error": denied}
 
     try:
         files = []

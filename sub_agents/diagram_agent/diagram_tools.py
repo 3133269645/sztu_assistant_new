@@ -7,6 +7,7 @@ import json
 from typing import Any, Dict, Optional
 
 from Config.api_key_config import get_simple_client, get_simple_config
+from token_consume import token_tracker
 
 
 def _encode_mermaid_for_ink(mermaid_code: str) -> str:
@@ -81,6 +82,7 @@ mindmap
                 {"role": "user", "content": user},
             ],
         )
+        token_tracker.record("diagram_agent.generate_mindmap", resp)
         raw = (resp.choices[0].message.content or "").strip()
         # 去掉可能的 ```mermaid 与 ```
         if raw.startswith("```"):

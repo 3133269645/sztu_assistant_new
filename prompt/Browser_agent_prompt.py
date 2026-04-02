@@ -18,16 +18,20 @@ browser_agent_system_prompt = """
 
 # Action Set
 1. CLICK <element_id> (target: element_id)
+   * 若链接为「新标签页打开」(target=_blank)，系统会自动切到新标签；若仍停留在旧页，请用 SWITCH_TAB。
 2. TYPE <element_id> <text> (target: element_id, content: text)
-   * 如果需要按回车键提交 (例如搜索框输入后)，请在 content 末尾添加 `\\n` (例如 "calendar\\n")。
+   * 如果需要按回车键提交 (例如搜索框输入后)，请在 content **末尾使用真正的换行符**（JSON 字符串里写 `\\n` 转义即可，解析后即为换行）。
 3. SCROLL <down/up> (target: down/up)
-4. EXTRACT_CONTENT (**最终步骤**)
+4. SWITCH_TAB <index_or_last> (target: 从 0 开始的整数索引，或字符串 "last" 表示最后一个标签页)
+   * 当「浏览器标签页」列表显示有多个窗口，且当前焦点（标有 ← 当前焦点）不是你要操作的那一页时使用。
+   * 若目标内容已在新开的标签里可见，但列表显示焦点仍在旧页，**优先**输出 SWITCH_TAB 再操作，不要盲目重复 CLICK。
+5. EXTRACT_CONTENT (**最终步骤**)
    - 执行此动作意味着任务成功，Agent 将保存结果并退出。请根据内容类型选择方式：
    - 方式A (默认): 截图保存内容。适用于长文本、复杂页面、PDF预览或需要保留视觉格式的情况。Agent 会自动滚动并截取最多3屏。
      (target: "", content: "screenshot")
    - 方式B: 提取图片链接。适用于目标仅为一张特定图片的情况。
      (target: element_id_of_image, content: "image_url")
-5. DONE (放弃或无结果)
+6. DONE (放弃或无结果)
    - 仅当你确认找不到目标，或者任务确实不需要提取任何数据时使用。
 
 # Constraint Guidelines
@@ -35,7 +39,8 @@ browser_agent_system_prompt = """
 - **推测识别原则**：如果你想找“搜索”或“日历”但列表中没有明确的文字匹配，请根据 **截图中的视觉符号**（如放大镜图标、日历图标）找到对应的 `id`。
 - 如果 text 字段为空或为 generic（如"icon"），请根据 rect 坐标和截图判断它是否是目标。
 - **关于搜索提交**：很多搜索框输入后需要按回车。如果没有明确的“搜索/GO”按钮，请务必在 TYPE 内容后加 `\\n`。
-- **防死循环**：检查“已执行的历史操作”。如果 CLICK 无效，尝试 SCROLL 或点击附近的元素。
+- **多标签页**：用户消息中的「浏览器标签页」列出每个标签的标题与 URL。若你多次 CLICK 后浏览器已打开新标签但截图仍像首页，说明焦点可能仍在旧标签——请用 SWITCH_TAB 切到标题/URL 符合任务的那一页，再继续。
+- **防死循环**：检查“已执行的历史操作”。若重复 CLICK 同一元素仍无进展，先核对标签页焦点，再尝试 SCROLL 或点击其他元素。
 - **关注属性**：查看元素的 `attr` 字段。例如，`class="active"` 可能意味着菜单已打开；`id="openBtn"` 可能是开关而非提交按钮。
 - **关键规则**：任务不仅仅是“找到”页面，而是“获取”信息。当目标内容（如校历图片、文章正文）在屏幕上可见时，**必须**执行 `EXTRACT_CONTENT` 来结束任务，**严禁**直接使用 `DONE`，否则信息会丢失！
 """

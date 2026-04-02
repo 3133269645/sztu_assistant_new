@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Tuple
 
 from Config.api_key_config import get_simple_client, get_simple_config
 from General_functions.utils import extract_json_from_text, get_project_root
+from token_consume import token_tracker
 
 logger = logging.getLogger(__name__)
 
@@ -385,6 +386,7 @@ def _call_router_llm(user_message: str, summaries: List[dict]) -> dict[str, Any]
             {"role": "user", "content": user_block},
         ],
     )
+    token_tracker.record("topics._call_router_llm", resp)
     text = (resp.choices[0].message.content or "").strip()
     return extract_json_from_text(text)
 

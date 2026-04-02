@@ -1,0 +1,21 @@
+{
+  "status": "success",
+  "message": "PDF generated successfully.",
+  "run_id": "7191dce80c31",
+  "run_dir": "outputs/7191dce80c31",
+  "relative_path": "outputs/7191dce80c31/markdown_example.pdf",
+  "file_path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\pdf_maker_skill\\outputs\\7191dce80c31\\markdown_example.pdf",
+  "accessible_path": "outputs/7191dce80c31/markdown_example.pdf",
+  "input_type": "markdown",
+  "output_filename": "markdown_example.pdf",
+  "final_report_path": "outputs/7191dce80c31/final_report.json",
+  "page_size": "Letter",
+  "orientation": "portrait",
+  "margins": {
+    "top": 20.0,
+    "right": 20.0,
+    "bottom": 20.0,
+    "left": 20.0
+  },
+  "title": "markdown_example"
+}
