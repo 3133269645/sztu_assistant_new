@@ -26,6 +26,15 @@ def _mtime() -> float:
         return 0.0
 
 
+def _normalize_history_message_count(v: Any) -> int:
+    """飞书侧取最近若干条对话发给 Agent；默认 3，限制在 1～50。"""
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        n = 3
+    return max(1, min(50, n))
+
+
 def _load_raw() -> Dict[str, Any]:
     """从磁盘读取 api_key.json，解析失败或不存在时返回空结构。"""
     global _raw_cache, _raw_mtime
@@ -76,6 +85,7 @@ def _load_raw() -> Dict[str, Any]:
         "app_id": (feishu.get("app_id") or "").strip(),
         "app_secret": (feishu.get("app_secret") or "").strip(),
         "agent_chat_url": (feishu.get("agent_chat_url") or "").strip() or "http://127.0.0.1:8000/api/chat",
+        "history_message_count": _normalize_history_message_count(feishu.get("history_message_count")),
     }
     _raw_cache = {"main": main, "fast": fast, "simple": simple, "presets": presets, "current_preset_id": current_preset_id, "feishu": feishu}
     _raw_mtime = m
@@ -250,18 +260,19 @@ def get_fast_config() -> Dict[str, str]:
 
 
 def get_simple_config() -> Dict[str, str]:
-    """返回 simple 块的 { model, api_key, base_url }。"""
+    """返回 simple 块的 { model, vision_model, api_key, base_url }。"""
     raw = _load_raw()
     b = raw.get("simple") or {}
     return {
         "model": (b.get("model") or "").strip(),
+        "vision_model": (b.get("vision_model") or "").strip(),
         "api_key": (b.get("api_key") or "").strip(),
         "base_url": (b.get("base_url") or "").strip(),
     }
 
 
 def get_feishu_config() -> Dict[str, Any]:
-    """返回飞书块的 { enabled, app_id, app_secret, agent_chat_url }，供 feishu 模块与 Web 使用。"""
+    """返回飞书块的配置，供 feishu 模块与 Web 使用。"""
     raw = _load_raw()
     f = raw.get("feishu") or {}
     return {
@@ -269,6 +280,7 @@ def get_feishu_config() -> Dict[str, Any]:
         "app_id": (f.get("app_id") or "").strip(),
         "app_secret": (f.get("app_secret") or "").strip(),
         "agent_chat_url": (f.get("agent_chat_url") or "").strip() or "http://127.0.0.1:8000/api/chat",
+        "history_message_count": _normalize_history_message_count(f.get("history_message_count")),
     }
 
 
@@ -341,6 +353,10 @@ def save_feishu_config(feishu_data: Dict[str, Any]) -> None:
         feishu["app_secret"] = secret
     elif existing.get("app_secret"):
         feishu["app_secret"] = (existing.get("app_secret") or "").strip()
+    if "history_message_count" in feishu_data:
+        feishu["history_message_count"] = _normalize_history_message_count(feishu_data.get("history_message_count"))
+    else:
+        feishu["history_message_count"] = _normalize_history_message_count(feishu.get("history_message_count"))
     raw["feishu"] = feishu
     payload = {
         "main": raw.get("main", {}),
@@ -437,6 +453,10 @@ def save_api_key_config(data: Dict[str, Any]) -> None:
         out_feishu["app_secret"] = (existing_feishu.get("app_secret") or "").strip()
     else:
         out_feishu["app_secret"] = secret_in
+    if "history_message_count" in feishu_in:
+        out_feishu["history_message_count"] = _normalize_history_message_count(feishu_in.get("history_message_count"))
+    else:
+        out_feishu["history_message_count"] = _normalize_history_message_count(existing_feishu.get("history_message_count"))
 
     payload = {
         "main": main,

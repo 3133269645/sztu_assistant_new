@@ -1,0 +1,25 @@
+{
+  "session_id": "1775097400288",
+  "version": 2,
+  "next_topic_id": 2,
+  "topics": {
+    "1": {
+      "history": [
+        {
+          "ts": "2026-04-02T02:37:18.341392Z",
+          "message_id": "om_web_1a1efadd98314750af8b8a43381ab968",
+          "message_type": "text",
+          "content": "你能看到自己的git仓库链接的是哪个吗？",
+          "response": "能看到。\n\n当前这个仓库配置的 Git 远程仓库是：\n\n- origin: `https://github.com/3133269645/sztu_assistant_new.git`\n\n也就是 fetch 和 push 都指向这个链接。"
+        },
+        {
+          "ts": "2026-04-02T02:45:58.463132Z",
+          "message_id": "om_web_718bc42702af4888a816e75674702478",
+          "message_type": "text",
+          "content": "你能尝试提交并且，推送一版吗，更新说明就是你自己看看有什么是改变的，（图片和文档这些测试文件不在考虑之内）",
+          "response": "可以，已经替你提交并推送了一版。\n\n- 远程仓库：`origin -> https://github.com/3133269645/sztu_assistant_new.git`\n- 分支：`main`\n- 最新提交：`42907f2 feat: refactor skills and web experience`\n- 推送结果：`Everything up-to-date`（说明这次提交已经成功在远端了）\n\n这次我提交时，按你的要求，**没有把图片和文档这些测试文件纳入这次版本说明范围**。  \n我根据代码改动，整理出的更新说明大致是：\n\n### 更新说明\n- 重构了 **Skill / 插件体系**\n  - 移除了旧的 `web_browse` 子代理模式，转向 `browser_automation` Skill\n  - 增加 `skill_constructor` 相关接入\n  - 优化了 Skill 注册与加载流程\n\n- 强化了 **主流程与工具调度**\n  - `Run.py` 中补充了 token 统计记录\n  - Skill 内部工具执行逻辑做了区分和修正\n  - 优化了 tool / skill / sub-agent 的调度顺序和返回格式\n\n- 提升了 **run_cmd / 文档路径安全**\n  - `run_cmd` 改成基于允许目录配置工作\n  - 改善 Windows 下命令输出编码处理\n  - `doc_assistant`、`execute_python_code` 增加了允许目录校验\n  - 避免路径越界时静默回退到项目根\n\n- 更新了 **Prompt 与工具描述**\n  - 主提示词改为面向 `browser_automation` Skill\n  - 明确 `<file>` / `<picture>` 输出规则\n  - 优化了文档助手、导图助手、计划执行相关提示词\n\n- 增强了 **飞书接入**\n  - 支持历史消息数量配置\n  - 改善异常处理和日志输出\n  - 附件解析与 URL 规范化能力更完整\n\n- 增强了 **Web 端体验**\n  - 新增 Token 用量日志与详情查看\n  - 增加看板娘配置、模型上传、角色管理相关接口与前端\n  - 优化侧栏收起、消息区、文件/图片链接预览、Mermaid 展示等交互\n  - 增加项目目录树接口，便于工具设置里选择允许目录\n\n- 其他\n  - 多处接入 `token_tracker`\n  - 调整下载路径与文件 URL 归一化逻辑\n  - 更新 README 以匹配新的 Skill 架构\n\n如果你要的话，我还可以继续帮你做两件事里的任意一个：\n\n1. **给你整理成一版更像 GitHub release / 提交说明的精简版更新日志**\n2. **顺手把这次提交里其实不该跟踪的内容（比如 pycache、数据文件之类）再帮你单独清理一版**"
+        }
+      ]
+    }
+  }
+}

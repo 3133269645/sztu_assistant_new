@@ -6,12 +6,26 @@
   "model_name_fast": "gpt-4o",
   "JIAODIAN_START_PAGE": 111,
   "ALLOWED_CMD_DIRS": [
+    ".",
+    "captured_content",
+    "Config",
     "data",
+    "feishu",
+    "General_functions",
+    "Logs",
+    "profile",
+    "skill",
     "static/temp_docs",
     "static/temp_images",
-    "captured_content"
+    "Tool",
+    "web",
+    "web_session",
+    "web/captured_content",
+    "web/data",
+    "web/static"
   ],
   "CHROMA_PERSIST_DIR": "data/chroma",
   "RECALL_TOP_K": 12,
-  "KNOWLEDGE_TOP_K": 3
+  "KNOWLEDGE_TOP_K": 3,
+  "KNOWLEDGE_MIN_SCORE": 0.5
 }

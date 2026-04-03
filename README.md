@@ -6,7 +6,7 @@
 
 | 能力         | 说明 |
 |--------------|------|
-| 多智能体协同 | 主 Agent（浪子）做意图识别与任务分解，按场景路由到校园信息、学生教务、网页浏览、文档助手等子 Agent。 |
+| 多智能体协同 | 主 Agent（浪子）做意图识别与任务分解，按场景路由到校园信息、学生教务、文档助手等子 Agent；网页浏览由 **Skill · browser_automation**（Playwright，含视觉闭环）承担。 |
 | 多工具       | Google 搜索、图片识别、Python 执行、Shell（项目根下）、pip 安装、工作区目录树等。 |
 | RAG 知识库   | 对话内容经分类与摘要写入知识库；检索为向量召回候选后对候选 BM25 重排。 |
 | 多模态       | 文本、语音转写、图片理解；Web 支持会话、个人资料、文件上传、流式输出与停止生成。 |
@@ -16,7 +16,8 @@
 - **入口**：CLI 用 `Run.py`；Web 用 `web/server.py`，通过 `/api/chat` 调用主 Agent。
 - **主循环**：意图分类 → 知识库检索 → 构建 Prompt → LLM 选择工具或子 Agent。
 - **通用工具**：google_search、analyze_image、execute_python_code、run_cmd、run_pip、get_workspace_folder_tree（目录树）等；**知识库检索**由 `rag` 模块提供（search_knowledge_base 等）。
-- **子 Agent**：campus_info、student_service、web_browse、doc_assistant；各自有独立 prompt 与 tools，可多轮调用直至返回文本。
+- **子 Agent**：campus_info、student_service、doc_assistant、diagram_agent、skill_constructor；各自有独立 prompt 与 tools，可多轮调用直至返回文本。
+- **Skill**（`skill/`）：如 **browser_automation**（原子操作 + `visual_browser_run` 视觉闭环等），由 Master 按需启用。
 
 ---
 
@@ -45,7 +46,7 @@ sztu_new/
 │   ├── Knowledge_base_summary_prompt.py  # 知识库摘要
 │   ├── Query_recommend.py      # 推荐追问
 │   ├── Plan_generate_prompt.py # 计划生成与重规划
-│   └── Browser_agent_prompt.py # 浏览器子 Agent 决策提示词
+│   └── Browser_agent_prompt.py # Vision-loop JSON prompt (used by browser_automation `visual_browser_run`)
 ├── Tool/
 │   ├── tools_description.py   # 主模型可见的工具 Schema（通用工具 + 各子 Agent 入口）
 │   ├── Google_search.py       # Google 自定义搜索
@@ -55,6 +56,7 @@ sztu_new/
 │   ├── run_pip.py             # pip install / pip list
 │   ├── content_summarizer.py  # 对话摘要与知识提炼
 │   └── audio_utils.py         # 语音转文字（Web 上传后调用）
+├── skill/                     # Master 可调 Skill（discover 注册）：如 browser_automation（Playwright + 视觉工具）
 ├── rag/                       # 知识库 RAG：存储、分块、检索与 Re-ranking
 │   ├── knowledge_store.py     # JSONL 存储、Question/Answer/Keywords 解析
 │   ├── knowledge_chunker.py   # 语义分块与元数据
@@ -72,11 +74,6 @@ sztu_new/
 │   │   ├── prompt.py
 │   │   ├── tools.py
 │   │   └── scripty_jiaowu_system.py  # 教务系统登录与成绩抓取
-│   ├── web_browse/            # 网页浏览：浏览器操控、截图、内容提取
-│   │   ├── __init__.py
-│   │   ├── prompt.py
-│   │   ├── tools.py
-│   │   └── browser_agent.py   # Selenium + 视觉模型决策（点击/输入/滚动/截图）
 │   └── doc_assistant/         # 文档助手：在工作区内读/写/列文档
 │       ├── __init__.py
 │       ├── prompt.py
@@ -117,7 +114,7 @@ sztu_new/
 | LLM / 多模态 | `openai` |
 | Web 服务     | `fastapi`, `uvicorn` |
 | 环境变量     | `python-dotenv` |
-| 浏览器自动化 | `selenium`, `webdriver-manager` |
+| browser_automation | `playwright`（`pip install playwright` + `playwright install`） |
 | 知识库检索   | `numpy`, `jieba`, `rank-bm25` |
 | 爬虫/解析    | `requests`, `beautifulsoup4` |
 | Google 搜索  | `google-api-python-client` |
@@ -188,12 +185,12 @@ python web/server.py
 | 通用工具   | `google_search` | Google 自定义搜索 | 校外资讯、背景知识、新闻 |
 | 通用工具   | `analyze_image` | 图片识别与描述 | 用户上传图片、网页截图内容提取 |
 | 通用工具   | `execute_python_code` | 执行 Python 代码 | 计算、简单数据处理 |
-| 通用工具   | `run_cmd` | 项目根下执行 Shell（Windows 下 ls→dir 等） | 建目录、列目录、移动/复制文件 |
+| 通用工具   | `run_cmd` | 允许目录内通用终端（列目录、文件操作、脚本、pip/conda/python 等） | 建目录、查环境、整理文件 |
 | 通用工具   | `get_workspace_folder_tree` | 获取工作区目录树（仅文件夹） | 找文件前先看整体结构，再进具体目录查 |
 | 通用工具   | `run_pip` | pip install / list | 安装缺失依赖、排查环境 |
 | 子 Agent   | `campus_info` | 校内新闻、一卡通、图书馆 | “最近技大焦点新闻”“图书馆开放时间”“一卡通余额查询” |
 | 子 Agent   | `student_service` | 教务成绩等（需学号密码） | “查上学期成绩”“查 GPA” |
-| 子 Agent   | `web_browse` | 浏览器打开页面、操作、截图、识图 | “打开某链接并提取正文”“截一张图并识别” |
+| Skill（需在设置中启用） | `browser_automation` | Playwright、`visual_browser_run`、`page_interactive_snapshot` 等 | 打开链接取正文、模糊目标下自动点选页面 |
 | 子 Agent   | `doc_assistant` | 工作区内文档读/写/列（路径以项目根解析；找文件先目录树再进目录查） | “在实习周报文件夹里新建周报”“读这个 docx 并摘要” |
 
 ---
@@ -211,6 +208,7 @@ python web/server.py
 
 - **新增通用工具**：在 `Tool/` 下实现函数 → 在 `Tool/tools_description.py` 中增加 Schema → 在 `Run.py` 的 `TOOL_FUNCTIONS` 中注册。
 - **新增子 Agent**：在 `sub_agents/` 下新建模块（`__init__.py` 暴露 `name`、`description`、`prompt`、`tools`、`function_registry`）→ 在 `Run.py` 的 `sub_agents_map` 与 `Tool/tools_description.py` 中注册子 Agent 入口。
+- **新增 Skill**：在 `skill/<目录>/` 下提供 `use_manual.py` 与 `tool.py`（及实现目录 `script/`）；`skill.registry.discover()` 按文件路径加载 `tool.py`，若使用 `from script import …`，需将本 Skill 目录加入 `sys.path`（见 `skill/browser_automation/tool.py` 示例）。**目录名与 `use_manual.name` 建议使用英文**，以便与 Master 工具名一致。
 - **调整人设与规则**：修改 `prompt/Master_prompt.py` 及各子 Agent 的 `prompt.py`。
 
 ---

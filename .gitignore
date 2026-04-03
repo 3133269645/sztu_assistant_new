@@ -1,4 +1,6 @@
 .env
 Logs/
+# Token 用量按会话落盘（用户数据）
+token_consume/data/
 web/mascot/node_modules/
 web/mascot/.npm-cache/

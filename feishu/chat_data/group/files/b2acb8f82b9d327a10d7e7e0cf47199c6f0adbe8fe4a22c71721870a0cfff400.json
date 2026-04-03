@@ -6,28 +6,144 @@
     "1": {
       "history": [
         {
-          "ts": "2026-03-23T14:49:57.114866Z",
+          "ts": "2026-04-01T06:29:41.875393Z",
           "origin": "assistant",
-          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\web\\static\\temp_images\\feishu_ext_17be9855c4573e098ce7f441.png",
-          "file_key": "img_v3_02102_2c2ea812-1046-4ae1-9694-7a94e54444dg",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\browser_automation\\artifacts\\screenshot_a396be1d64.png",
+          "file_key": "img_v3_0210b_1c0ac9c7-45e3-4e1c-8cb3-73eae70e513g",
           "resource_type": "assistant_image",
-          "reply_to_message_id": "om_x100b532161de04a8b29cdf5b406e1d5"
+          "reply_to_message_id": "om_x100b53ffff88e088b49966e2fedb946"
+        }
+      ]
+    },
+    "2": {
+      "history": [
+        {
+          "ts": "2026-04-01T06:32:21.841259Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\browser_automation\\artifacts\\screenshot_33e42ffacb.png",
+          "file_key": "img_v3_0210b_4587f660-30da-423d-94b8-9cdffe4ed27g",
+          "resource_type": "assistant_image",
+          "reply_to_message_id": "om_x100b53fff4f99480b4a19f3abc52b02"
         },
         {
-          "ts": "2026-03-23T14:49:58.527988Z",
+          "ts": "2026-04-01T06:35:19.347841Z",
           "origin": "assistant",
-          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\web\\static\\temp_images\\1772624499_企业微信截图_1768545089475.png",
-          "file_key": "img_v3_02102_cde1cf9f-7172-4e56-8d5f-30829522c2ag",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\browser_automation\\artifacts\\screenshot_62df4fccbb.png",
+          "file_key": "img_v3_0210b_a4e7cd58-b473-4f28-b9e7-45217df047dg",
           "resource_type": "assistant_image",
-          "reply_to_message_id": "om_x100b532161de04a8b29cdf5b406e1d5"
+          "reply_to_message_id": "om_x100b53ff8f84d084b3de1806787e0a5"
+        }
+      ]
+    },
+    "3": {
+      "history": [
+        {
+          "ts": "2026-04-01T06:50:26.000844Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\run_skill_constructor\\runs\\ed604c0010d7\\final_skill_report.md",
+          "file_key": "file_v3_0010b_c806747b-7d7f-4195-b266-79f6aceea04g",
+          "resource_type": "assistant_file",
+          "reply_to_message_id": "om_x100b53ff96569890b2ca406d77f9b7a"
         },
         {
-          "ts": "2026-03-23T14:50:00.145259Z",
+          "ts": "2026-04-01T10:51:54.382601Z",
           "origin": "assistant",
-          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\web\\static\\temp_images\\1772625103_屏幕截图_8-12-2025_114235_test-api-aiwealth.akulaku.com.jpeg",
-          "file_key": "img_v3_02102_187bff66-05bc-46af-8930-bd19a8a2ccbg",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\run_skill_constructor\\runs\\713c00f80615\\final_skill_report.md",
+          "file_key": "file_v3_0010b_492ac374-e362-4f2d-bc3f-0d243f6176dg",
+          "resource_type": "assistant_file",
+          "reply_to_message_id": "om_x100b53fb1232a4b4b2534516fed3eff"
+        }
+      ]
+    },
+    "4": {
+      "history": [
+        {
+          "ts": "2026-04-01T07:04:50.287519Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\run_skill_constructor\\runs\\899cfb55792d\\final_skill_report.md",
+          "file_key": "file_v3_0010b_31d0ecf0-6590-447f-88da-1f93e45a85eg",
+          "resource_type": "assistant_file",
+          "reply_to_message_id": "om_x100b53f85e9e4488b4a2482f73bdfc8"
+        },
+        {
+          "ts": "2026-04-01T10:10:16.582797Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\desktop_automation\\artifacts\\desktop_automation\\screenshots_20260401_181001_021464\\desktop_screenshot_20260401_1809.png",
+          "file_key": "img_v3_0210b_a131b476-0c74-42ec-b5d3-fa7c6643fb1g",
           "resource_type": "assistant_image",
-          "reply_to_message_id": "om_x100b532161de04a8b29cdf5b406e1d5"
+          "reply_to_message_id": "om_x100b53faa088f05cb2214a9b50a8a3d"
+        },
+        {
+          "ts": "2026-04-01T10:12:34.251764Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\desktop_automation\\artifacts\\desktop_automation\\screenshots_20260401_181221_748984\\desktop_after_minimize_20260401_1812.png",
+          "file_key": "img_v3_0210b_721e9d9c-b063-44a3-816f-f8fd027eca5g",
+          "resource_type": "assistant_image",
+          "reply_to_message_id": "om_x100b53fab87c18b4b360c36c776a82c"
+        },
+        {
+          "ts": "2026-04-01T10:33:26.268944Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\run_skill_constructor\\runs\\446b129c1038\\final_skill_report.md",
+          "file_key": "file_v3_0010b_2c185659-5888-4a79-a8c3-b4880e65241g",
+          "resource_type": "assistant_file",
+          "reply_to_message_id": "om_x100b53fb4e64390cb31645bcddbae93"
+        },
+        {
+          "ts": "2026-04-01T10:35:05.530928Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\desktop_automation\\artifacts\\desktop_automation\\screenshots_20260401_183452_176546\\desktop_after_minimize_20260401_1834.png",
+          "file_key": "img_v3_0210b_851bdce8-6a68-40e6-b149-2184b995acag",
+          "resource_type": "assistant_image",
+          "reply_to_message_id": "om_x100b53fb05561490b397c6b3bb3df97"
+        },
+        {
+          "ts": "2026-04-01T10:36:19.632977Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\desktop_automation\\artifacts\\desktop_automation\\screenshots_20260401_183606_120926\\atrust_window_20260401_1835.png",
+          "file_key": "img_v3_0210b_435c1473-c49e-469b-80c9-b17b5e512c9g",
+          "resource_type": "assistant_image",
+          "reply_to_message_id": "om_x100b53fb01533088b2cbda395cf5cb2"
+        },
+        {
+          "ts": "2026-04-01T10:37:12.956222Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\desktop_automation\\artifacts\\desktop_automation\\screenshots_20260401_183659_995083\\atrust_window_20260401_1836.png",
+          "file_key": "img_v3_0210b_c7a3021d-8e1e-4a27-9dd4-652401d0c2eg",
+          "resource_type": "assistant_image",
+          "reply_to_message_id": "om_x100b53fb1d48d8a8b37d360497d14ca"
+        },
+        {
+          "ts": "2026-04-01T10:53:24.321792Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\desktop_automation\\artifacts\\desktop_automation\\screenshots_20260401_185310_292576\\desktop_atrust_check.png",
+          "file_key": "img_v3_0210b_e26c58c5-bc40-430b-9dbe-b63c833559fg",
+          "resource_type": "assistant_image",
+          "reply_to_message_id": "om_x100b53fbc1060cb0b318db61a79716f"
+        },
+        {
+          "ts": "2026-04-01T10:56:09.466462Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\desktop_automation\\artifacts\\desktop_automation\\screenshots_20260401_185536_826130\\desktop_left_second_row_check.png",
+          "file_key": "img_v3_0210b_bcc34e4c-fce6-415b-8424-80a9add408eg",
+          "resource_type": "assistant_image",
+          "reply_to_message_id": "om_x100b53fbd65ba0a8b3bd172d8dfe1e1"
+        },
+        {
+          "ts": "2026-04-01T10:57:38.771261Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\desktop_automation\\artifacts\\desktop_automation\\screenshots_20260401_185725_778816\\downloads_explorer_check.png",
+          "file_key": "img_v3_0210b_8129a5db-e44f-47ec-8fc1-8ecb1511b55g",
+          "resource_type": "assistant_image",
+          "reply_to_message_id": "om_x100b53fbd1a3ccbcb2d6cb87d86d763"
+        },
+        {
+          "ts": "2026-04-01T10:58:42.108735Z",
+          "origin": "assistant",
+          "path": "C:\\Users\\xieqn11\\Desktop\\sztu_new\\skill\\desktop_automation\\artifacts\\desktop_automation\\screenshots_20260401_185827_326485\\desktop_log_system_check.png",
+          "file_key": "img_v3_0210b_52a10fd9-dfa5-4c27-8012-fa45d3931b9g",
+          "resource_type": "assistant_image",
+          "reply_to_message_id": "om_x100b53fbed576cbcb2b6d5c59df6208"
         }
       ]
     }

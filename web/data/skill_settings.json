@@ -9,6 +9,22 @@
         "demo_temp_c": "24",
         "note": "天气 Skill 演示配置"
       }
+    },
+    "recipe_chef_assistant": {
+      "enabled": true,
+      "user_config": {}
+    },
+    "skill_google_chrome_search": {
+      "enabled": true,
+      "user_config": {}
+    },
+    "browser_automation": {
+      "enabled": true,
+      "user_config": {}
+    },
+    "desktop_automation": {
+      "enabled": true,
+      "user_config": {}
     }
   }
 }
