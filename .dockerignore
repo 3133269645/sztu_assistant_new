@@ -1,0 +1,31 @@
+.git
+.gitignore
+.idea
+.vscode
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.log
+.pytest_cache/
+.mypy_cache/
+
+venv/
+.venv/
+env/
+
+# Frontend dependencies/build artifacts
+mascot/frontend/node_modules/
+mascot/frontend/dist/
+
+# Runtime artifacts
+Logs/log/
+artifacts/
+data/chroma/
+token_consume/data/
+web/static/temp_docs/
+web/static/temp_images/
+
+# Secrets and local env files should be mounted, not baked
+.env
+.env.*

@@ -357,48 +357,72 @@
                                 <div class="api-block">
                                     <h4><i class="fas fa-robot"></i> 主模式 (Main)</h4>
                                     <div class="form-group">
-                                        <label>模型名称</label>
-                                        <input type="text" name="main_model" id="mainModel" placeholder="如 gpt-4o">
-                                    </div>
-                                    <div class="form-group">
                                         <label>API Key</label>
                                         <input type="password" name="main_api_key" id="mainApiKey" placeholder="留空不修改">
+                                        <p class="form-hint" style="margin-top:2px;font-size:11px;color:#888;">此密钥存储在本地，仅用于从此应用发出 API 请求。</p>
                                     </div>
                                     <div class="form-group">
                                         <label>Base URL (选填)</label>
                                         <input type="text" name="main_base_url" id="mainBaseUrl" placeholder="https://...">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>模型 ID</label>
+                                        <div class="model-input-row">
+                                            <input type="text" name="main_model" id="mainModel" placeholder="如 gpt-4o" list="mainModelList" autocomplete="off">
+                                            <datalist id="mainModelList"></datalist>
+                                            <button type="button" class="fetch-models-btn" data-block="main" title="从 API 获取可用模型列表">
+                                                <i class="fas fa-sync-alt"></i>
+                                            </button>
+                                        </div>
+                                        <p class="model-fetch-status" id="mainModelStatus" style="display:none;margin-top:2px;font-size:11px;"></p>
                                     </div>
                                 </div>
 
                                 <div class="api-block">
                                     <h4><i class="fas fa-bolt"></i> Fast 模式</h4>
                                     <div class="form-group">
-                                        <label>模型名称</label>
-                                        <input type="text" name="fast_model" id="fastModel" placeholder="如 gpt-4o-mini">
-                                    </div>
-                                    <div class="form-group">
                                         <label>API Key</label>
                                         <input type="password" name="fast_api_key" id="fastApiKey" placeholder="留空不修改">
+                                        <p class="form-hint" style="margin-top:2px;font-size:11px;color:#888;">此密钥存储在本地，仅用于从此应用发出 API 请求。</p>
                                     </div>
                                     <div class="form-group">
                                         <label>Base URL (选填)</label>
                                         <input type="text" name="fast_base_url" id="fastBaseUrl" placeholder="">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>模型 ID</label>
+                                        <div class="model-input-row">
+                                            <input type="text" name="fast_model" id="fastModel" placeholder="如 gpt-4o-mini" list="fastModelList" autocomplete="off">
+                                            <datalist id="fastModelList"></datalist>
+                                            <button type="button" class="fetch-models-btn" data-block="fast" title="从 API 获取可用模型列表">
+                                                <i class="fas fa-sync-alt"></i>
+                                            </button>
+                                        </div>
+                                        <p class="model-fetch-status" id="fastModelStatus" style="display:none;margin-top:2px;font-size:11px;"></p>
                                     </div>
                                 </div>
 
                                 <div class="api-block">
                                     <h4><i class="fas fa-brain"></i> 简单任务 (Simple)</h4>
                                     <div class="form-group">
-                                        <label>模型名称</label>
-                                        <input type="text" name="simple_model" id="simpleModel" placeholder="如 gpt-4o-mini">
-                                    </div>
-                                    <div class="form-group">
                                         <label>API Key</label>
                                         <input type="password" name="simple_api_key" id="simpleApiKey" placeholder="留空不修改">
+                                        <p class="form-hint" style="margin-top:2px;font-size:11px;color:#888;">此密钥存储在本地，仅用于从此应用发出 API 请求。</p>
                                     </div>
                                     <div class="form-group">
                                         <label>Base URL (选填)</label>
                                         <input type="text" name="simple_base_url" id="simpleBaseUrl" placeholder="">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>模型 ID</label>
+                                        <div class="model-input-row">
+                                            <input type="text" name="simple_model" id="simpleModel" placeholder="如 gpt-4o-mini" list="simpleModelList" autocomplete="off">
+                                            <datalist id="simpleModelList"></datalist>
+                                            <button type="button" class="fetch-models-btn" data-block="simple" title="从 API 获取可用模型列表">
+                                                <i class="fas fa-sync-alt"></i>
+                                            </button>
+                                        </div>
+                                        <p class="model-fetch-status" id="simpleModelStatus" style="display:none;margin-top:2px;font-size:11px;"></p>
                                     </div>
                                 </div>
 

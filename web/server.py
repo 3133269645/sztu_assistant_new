@@ -221,7 +221,7 @@ async def favicon():
 @app.get("/")
 async def read_root(request: Request):
     """返回首页模板。"""
-    return templates.TemplateResponse("index.html", {"request": request})
+    return templates.TemplateResponse(name="index.html", request=request)
 
 
 @app.get("/api/project_folder_tree")
@@ -692,6 +692,78 @@ async def api_skill_constructor_pending(
         "relative_dir": rel_posix,
         "chat_message": chat_message,
     }
+
+
+@app.post("/api/fetch_models")
+async def fetch_models_endpoint(request: Request):
+    """根据 base_url 和 api_key 调用 OpenAI 兼容的 /models 端点，返回可用模型列表。"""
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": "Invalid JSON"})
+    base_url = (body.get("base_url") or "").strip()
+    api_key = (body.get("api_key") or "").strip()
+    if not api_key:
+        return JSONResponse(status_code=400, content={"error": "API Key 不能为空"})
+
+    # 如果 api_key 是占位符（脱敏值），尝试从当前配置中获取真实 key
+    from Config.api_key_config import _is_placeholder_key, _load_raw
+    if _is_placeholder_key(api_key):
+        block_name = (body.get("block") or "main").strip()
+        raw = _load_raw()
+        real_key = (raw.get(block_name, {}).get("api_key") or "").strip()
+        if real_key:
+            api_key = real_key
+        else:
+            return JSONResponse(status_code=400, content={"error": "API Key 未配置，请先填写"})
+
+    import httpx as _httpx
+    try:
+        # 构建 models 端点 URL
+        if base_url:
+            models_url = base_url.rstrip("/")
+            # 如果 base_url 以 /v1 结尾，追加 /models；否则尝试 /v1/models
+            if models_url.endswith("/v1"):
+                models_url += "/models"
+            elif "/v1" in models_url:
+                # 如 https://api.example.com/v1/chat -> 取到 /v1 部分
+                idx = models_url.rfind("/v1")
+                models_url = models_url[:idx + 3] + "/models"
+            else:
+                models_url += "/v1/models"
+        else:
+            models_url = "https://api.openai.com/v1/models"
+
+        async with _httpx.AsyncClient(timeout=_httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0)) as client:
+            resp = await client.get(
+                models_url,
+                headers={"Authorization": f"Bearer {api_key}"},
+            )
+        if resp.status_code != 200:
+            return JSONResponse(status_code=resp.status_code, content={
+                "error": f"获取模型列表失败 (HTTP {resp.status_code})",
+                "detail": resp.text[:500]
+            })
+        data = resp.json()
+        models = []
+        if isinstance(data, dict) and "data" in data:
+            for m in data["data"]:
+                if isinstance(m, dict) and m.get("id"):
+                    models.append({
+                        "id": m["id"],
+                        "owned_by": m.get("owned_by", ""),
+                        "created": m.get("created", 0),
+                    })
+        # 按 id 排序
+        models.sort(key=lambda x: x["id"])
+        return {"models": models, "total": len(models)}
+    except _httpx.ConnectError:
+        return JSONResponse(status_code=502, content={"error": "无法连接到 API 服务器，请检查 Base URL 是否正确"})
+    except _httpx.TimeoutException:
+        return JSONResponse(status_code=504, content={"error": "连接 API 服务器超时"})
+    except Exception as e:
+        logger.exception("fetch_models 失败: %s", e)
+        return JSONResponse(status_code=500, content={"error": f"获取模型列表失败: {str(e)}"})
 
 
 @app.post("/api/api_key_config")

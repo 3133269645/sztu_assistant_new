@@ -2253,6 +2253,84 @@ async function saveApiConfig() {
 }
 
 /** 同步飞书开关显示状态（根据 checkbox 更新滑动条 aria-checked 与样式） */
+/** 根据当前填写的 base_url + api_key 获取可用模型列表，填充到对应 block 的 model 输入框（转为下拉） */
+async function fetchModelsForBlock(block) {
+    const baseUrlEl = document.getElementById(block + 'BaseUrl');
+    const apiKeyEl = document.getElementById(block + 'ApiKey');
+    const modelEl = document.getElementById(block + 'Model');
+    const fetchBtn = document.querySelector('.fetch-models-btn[data-block="' + block + '"]');
+    if (!baseUrlEl || !apiKeyEl || !modelEl) return;
+
+    const base_url = (baseUrlEl.value || '').trim();
+    const api_key = (apiKeyEl.value || '').trim();
+    if (!base_url) {
+        alert('请先填写「基础 URL」再获取模型列表');
+        return;
+    }
+
+    const origText = fetchBtn ? fetchBtn.innerHTML : '';
+    if (fetchBtn) {
+        fetchBtn.disabled = true;
+        fetchBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 获取中…';
+    }
+
+    try {
+        const res = await fetch('/api/fetch_models', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ base_url: base_url, api_key: api_key, block: block })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.models || !data.models.length) {
+            alert(data.error || '未获取到任何模型，请检查 URL 和密钥是否正确');
+            return;
+        }
+        const models = data.models;
+        const currentVal = (modelEl.value || '').trim();
+
+        // 替换 input 为 select（或更新已有 select）
+        let selectEl = document.getElementById(block + 'ModelSelect');
+        if (!selectEl) {
+            selectEl = document.createElement('select');
+            selectEl.id = block + 'ModelSelect';
+            selectEl.className = 'model-select-dropdown';
+            // 与原 input 同步值
+            selectEl.addEventListener('change', function () {
+                modelEl.value = this.value;
+            });
+            modelEl.parentNode.insertBefore(selectEl, modelEl.nextSibling);
+        }
+        selectEl.innerHTML = '<option value="">-- 选择模型 --</option>';
+        let matched = false;
+        models.forEach(function (m) {
+            const opt = document.createElement('option');
+            opt.value = m;
+            opt.textContent = m;
+            if (m === currentVal) {
+                opt.selected = true;
+                matched = true;
+            }
+            selectEl.appendChild(opt);
+        });
+        // 如果当前值不在列表中，追加为自定义项
+        if (currentVal && !matched) {
+            const cust = document.createElement('option');
+            cust.value = currentVal;
+            cust.textContent = currentVal + ' (自定义)';
+            cust.selected = true;
+            selectEl.insertBefore(cust, selectEl.firstChild.nextSibling);
+        }
+        selectEl.style.display = 'block';
+    } catch (e) {
+        alert('获取模型列表失败: ' + (e.message || e));
+    } finally {
+        if (fetchBtn) {
+            fetchBtn.disabled = false;
+            fetchBtn.innerHTML = origText;
+        }
+    }
+}
+
 function syncFeishuToggleDisplay() {
     const wrap = document.getElementById('feishuToggleWrap');
     const cb = document.getElementById('feishuEnabled');
